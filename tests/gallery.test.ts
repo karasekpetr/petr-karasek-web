@@ -14,6 +14,11 @@ describe('gallery catalogue', () => {
     expect(getGallery('toulky-krajinou')?.title).toBe('Toulky krajinou');
     expect(getGallery('neexistuje')).toBeUndefined();
     expect(galleries.every((gallery) => gallery.photos.length >= 3)).toBe(true);
+    expect(galleries[0].photos.map((photo) => photo.src)).toEqual([
+      '/galleries/toulky-krajinou/img1.jpeg',
+      '/galleries/toulky-krajinou/img5.jpg',
+      '/galleries/toulky-krajinou/img3.jpeg',
+    ]);
   });
 });
 

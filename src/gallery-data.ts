@@ -1,3 +1,5 @@
+import { galleryManifest } from './generated/gallery-manifest';
+
 export interface Photo {
   id: string;
   src: string;
@@ -15,47 +17,61 @@ export interface Gallery {
   photos: Photo[];
 }
 
+function getGalleryAsset(folder: string, filename: string) {
+  const asset = galleryManifest
+    .find((galleryFolder) => galleryFolder.folder === folder)
+    ?.photos.find((photo) => photo.filename === filename);
+  if (!asset) throw new Error(`Missing generated gallery asset: ${folder}/${filename}`);
+  return asset;
+}
+
+const forestLakeAsset = getGalleryAsset('toulky-krajinou', 'img1.jpeg');
+const pelicanAsset = getGalleryAsset('ticha-setkani', 'img2.webp');
+const meadowAsset = getGalleryAsset('toulky-krajinou', 'img3.jpeg');
+const waterLilyAsset = getGalleryAsset('ticha-setkani', 'img4.jpg');
+const alpineLakeAsset = getGalleryAsset('toulky-krajinou', 'img5.jpg');
+
 const forestLake: Photo = {
   id: 'lesni-jezero',
-  src: new URL('../data/img1.jpeg', import.meta.url).href,
-  width: 2_560,
-  height: 1_544,
+  src: forestLakeAsset.url,
+  width: forestLakeAsset.width,
+  height: forestLakeAsset.height,
   alt: 'Lesní cesta vedoucí k horskému jezeru',
   caption: 'Cesta k hladině mezi stromy.',
 };
 
 const pelican: Photo = {
   id: 'pelikan',
-  src: new URL('../data/img2.webp', import.meta.url).href,
-  width: 1_360,
-  height: 900,
+  src: pelicanAsset.url,
+  width: pelicanAsset.width,
+  height: pelicanAsset.height,
   alt: 'Detail pelikána v měkkém světle',
   caption: 'Krátké setkání z bezprostřední blízkosti.',
 };
 
 const meadow: Photo = {
   id: 'vecerni-louka',
-  src: new URL('../data/img3.jpeg', import.meta.url).href,
-  width: 678,
-  height: 452,
+  src: meadowAsset.url,
+  width: meadowAsset.width,
+  height: meadowAsset.height,
   alt: 'Luční květy osvětlené zapadajícím sluncem',
   caption: 'Poslední světlo v trávě.',
 };
 
 const waterLily: Photo = {
   id: 'leknin',
-  src: new URL('../data/img4.jpg', import.meta.url).href,
-  width: 625,
-  height: 350,
+  src: waterLilyAsset.url,
+  width: waterLilyAsset.width,
+  height: waterLilyAsset.height,
   alt: 'Bílý leknín na tmavé vodní hladině',
   caption: 'Ticho na hladině.',
 };
 
 const alpineLake: Photo = {
   id: 'horske-jezero',
-  src: new URL('../data/img5.jpg', import.meta.url).href,
-  width: 1_200,
-  height: 630,
+  src: alpineLakeAsset.url,
+  width: alpineLakeAsset.width,
+  height: alpineLakeAsset.height,
   alt: 'Horské jezero pod dramatickou večerní oblohou',
   caption: 'Modrá hodina pod horami.',
 };

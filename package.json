@@ -4,6 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "generate:gallery-manifest": "node scripts/generate-gallery-manifest.mjs",
+    "predev": "npm run generate:gallery-manifest",
+    "pretest": "npm run generate:gallery-manifest",
+    "prebuild": "npm run generate:gallery-manifest",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
