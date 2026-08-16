@@ -169,6 +169,22 @@ describe('gallery manifest generator', () => {
     );
   });
 
+  test('fails when a length-consistent WebP has no VP8 image payload', async () => {
+    const { galleriesDirectory, outputFile } = await createFixture();
+    await writeFile(
+      join(galleriesDirectory, 'z-photos', 'vp8x-only.webp'),
+      Buffer.from([
+        0x52, 0x49, 0x46, 0x46, 0x16, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56,
+        0x50, 0x38, 0x58, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+        0x00, 0x00, 0x01, 0x00,
+      ]),
+    );
+
+    expect(() => generateManifest(galleriesDirectory, outputFile)).toThrow(
+      /Malformed WebP image: z-photos\/vp8x-only\.webp/,
+    );
+  });
+
   test('produces identical output on repeat generation', async () => {
     const { galleriesDirectory, outputFile } = await createFixture();
 

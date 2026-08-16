@@ -139,6 +139,8 @@ function readWebpDimensions(bytes, filePath) {
   }
 
   let offset = 12;
+  let canvasDimensions;
+  let imageDimensions;
   while (offset + 8 <= bytes.length) {
     const chunkType = bytes.toString('ascii', offset, offset + 4);
     const chunkLength = bytes.readUInt32LE(offset + 4);
@@ -151,9 +153,8 @@ function readWebpDimensions(bytes, filePath) {
       if (chunkLength < 10) malformedImage('WebP', filePath, 'truncated VP8X chunk');
       const width = 1 + bytes.readUIntLE(payloadOffset + 4, 3);
       const height = 1 + bytes.readUIntLE(payloadOffset + 7, 3);
-      return { width, height };
-    }
-    if (chunkType === 'VP8 ') {
+      canvasDimensions = { width, height };
+    } else if (chunkType === 'VP8 ') {
       if (
         chunkLength < 10 ||
         bytes[payloadOffset + 3] !== 0x9d ||
@@ -162,12 +163,11 @@ function readWebpDimensions(bytes, filePath) {
       ) {
         malformedImage('WebP', filePath, 'invalid VP8 frame header');
       }
-      return {
+      imageDimensions = {
         width: bytes.readUInt16LE(payloadOffset + 6) & 0x3fff,
         height: bytes.readUInt16LE(payloadOffset + 8) & 0x3fff,
       };
-    }
-    if (chunkType === 'VP8L') {
+    } else if (chunkType === 'VP8L') {
       if (chunkLength < 5 || bytes[payloadOffset] !== 0x2f) {
         malformedImage('WebP', filePath, 'invalid VP8L frame header');
       }
@@ -175,15 +175,22 @@ function readWebpDimensions(bytes, filePath) {
       const second = bytes[payloadOffset + 2];
       const third = bytes[payloadOffset + 3];
       const fourth = bytes[payloadOffset + 4];
-      return {
+      imageDimensions = {
         width: 1 + first + ((second & 0x3f) << 8),
         height: 1 + (second >> 6) + (third << 2) + ((fourth & 0x0f) << 10),
       };
     }
-    offset = payloadOffset + chunkLength + (chunkLength % 2);
+    const nextOffset = payloadOffset + chunkLength + (chunkLength % 2);
+    if (nextOffset > bytes.length) {
+      malformedImage('WebP', filePath, 'truncated chunk padding');
+    }
+    offset = nextOffset;
   }
 
-  malformedImage('WebP', filePath, 'missing VP8 image chunk');
+  if (!imageDimensions) {
+    malformedImage('WebP', filePath, 'missing VP8 image payload chunk');
+  }
+  return canvasDimensions ?? imageDimensions;
 }
 
 function readDimensions(bytes, mimeType, filePath) {
