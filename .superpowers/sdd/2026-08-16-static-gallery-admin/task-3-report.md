@@ -14,10 +14,11 @@ neinteraktivním prostředí není dostupný `CLOUDFLARE_API_TOKEN`.
 - Administrace: `admin.html`, `src/admin.ts`, `src/admin-types.ts`,
   `src/admin.css`.
 - Runtime/config: `functions/_lib/pages.ts`, `vite.config.ts`, `wrangler.jsonc`,
-  `.dev.vars.example`, `.gitignore`, `package.json`, `package-lock.json`.
+  `.dev.vars.example`, `.gitignore`, `eslint.config.js`, `package.json`,
+  `package-lock.json`.
 - Testy: `tests/pages.test.ts`, `tests/gallery.test.ts`,
   `tests/admin-ui.test.ts`, `tests/pages-functions.test.ts`,
-  `tests/vite-config.test.ts`.
+  `tests/vite-config.test.ts`, `tests/d1-migration.test.ts`.
 - Dokumentace: `README.md` a tento report.
 
 Nesouvisející změny `AGENTS.md`, `.idea/`, existující brief a plán nebyly
@@ -38,10 +39,18 @@ upravenovány ani zahrnuty do Task 3 commitu.
    testů stavem 500; po změně runtime `GALLERY_DB` → `DB` prošlo 8/8.
 5. Vite input RED: nový test admin vstupu selhal 1/2 kvůli chybějícímu
    `admin.html`; po přidání vstupu prošel 2/2.
+6. Review fix RED: cílený běh měl 4 očekávaná admin selhání — ztracené rozepsané
+   změny v jiné galerii, ztracený fokus, povolený souběžný reorder a chybějící
+   rollback po serverové chybě. Po synchronizaci všech formulářů, exkluzivním
+   pending stavu, rollbacku a obnově fokusu prošel cílený běh 16/16 včetně reálné
+   kontroly identity seedů proti generovanému manifestu.
+7. Scoped re-review rozsahu `3615166..3f4a504` nenašel žádný Critical ani
+   Important problém a označil změny jako připravené k integraci. Jediná Minor
+   nepřesnost v PowerShell poznámce README byla následně opravena.
 
 ## Ověření
 
-- `npm test`: 12 test files, 81 tests, vše prošlo.
+- `npm test`: 12 test files, 86 tests, vše prošlo.
 - `npm run lint`: ESLint i Prettier prošly.
 - `npm run build`: TypeScript a Vite build prošly; `dist/admin.html` je ve
   výstupu.
@@ -52,9 +61,11 @@ upravenovány ani zahrnuty do Task 3 commitu.
 
 ## Commit
 
-Tento report je součástí jediného Task 3 commitu `Add API gallery and admin
-interfaces`; jeho hash je bezpečně zjistitelný až po vytvoření commitu pomocí
-`git rev-parse HEAD` (commit nemůže uvnitř sebe obsahovat vlastní hash).
+Implementační commit je `f3803bc351e1a6b004dcf941d78045fedc4ed176` (`Add API
+gallery and admin interfaces`). Review opravy a aktualizovaný report jsou v
+navazujícím Task 3 fix commitu; jeho hash je bezpečně zjistitelný až po vytvoření
+commitu pomocí `git rev-parse HEAD` (commit nemůže uvnitř sebe obsahovat vlastní
+hash).
 
 ## Self-review
 
@@ -65,6 +76,9 @@ interfaces`; jeho hash je bezpečně zjistitelný až po vytvoření commitu pom
 - Admin odesílá pouze úplný detekovaný photo set a úplné aktuální pořadí složek;
   chybějící zastaralé soubory i složky zobrazuje jako varování a neposílá je
   zpět do endpointů vyžadujících přesný manifest set.
+- Globální rerender nejprve synchronizuje všechny formuláře. Síťové zápisy jsou
+  po dobu requestu exkluzivní; neúspěšný gallery reorder obnoví poslední
+  potvrzené pořadí a dostupný reorder ovladač znovu získá fokus.
 - Admin nenabízí upload, delete ani rename souborů. Ovládání používá labely,
   fieldsety, tlačítka, live status a klávesnicově dostupné nativní prvky.
 - Publikování je před odesláním validováno a archivace vyžaduje potvrzení.

@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, test } from 'vitest';
 
+import { galleryManifest } from '../src/generated/gallery-manifest';
+
 const databases: DatabaseSync[] = [];
 
 afterEach(() => {
@@ -126,5 +128,25 @@ describe('initial D1 gallery migration', () => {
       )
       .all();
     expect(duplicateFilenames).toEqual([]);
+  });
+
+  test('seeded D1 identities exactly match the generated manifest', async () => {
+    const database = await migratedDatabase();
+    const databaseIdentities = database
+      .prepare(
+        `SELECT folder_key, filename FROM photo_metadata
+         ORDER BY folder_key, filename`,
+      )
+      .all()
+      .map((row) => `${String(row.folder_key)}/${String(row.filename)}`);
+    const manifestIdentities = galleryManifest
+      .flatMap((gallery) =>
+        gallery.photos.map((photo) => `${gallery.folder}/${photo.filename}`),
+      )
+      .sort();
+
+    expect(galleryManifest).toHaveLength(2);
+    expect(manifestIdentities).toHaveLength(5);
+    expect(databaseIdentities).toEqual(manifestIdentities);
   });
 });

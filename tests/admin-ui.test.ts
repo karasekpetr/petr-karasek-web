@@ -262,6 +262,54 @@ describe('administrace galerií', () => {
     );
   });
 
+  test('přesun fotografie zachová rozepsané změny v ostatních galeriích', async () => {
+    const { createAdminApp } = await import('../src/admin');
+    adminMarkup();
+    const { request } = api();
+    const app = createAdminApp(
+      document,
+      request,
+      vi.fn(() => true),
+    );
+    await app.load();
+    form('ticha-setkani').querySelector<HTMLInputElement>('[name="title"]')!.value =
+      'Rozepsaná tichá setkání';
+
+    form('toulky-krajinou')
+      .querySelector<HTMLButtonElement>(
+        '[data-photo-filename="img5.jpg"] [data-move-photo="up"]',
+      )!
+      .click();
+
+    expect(
+      form('ticha-setkani').querySelector<HTMLInputElement>('[name="title"]')?.value,
+    ).toBe('Rozepsaná tichá setkání');
+  });
+
+  test('po přesunu fotografie vrátí fokus na její dostupné tlačítko pořadí', async () => {
+    const { createAdminApp } = await import('../src/admin');
+    adminMarkup();
+    const { request } = api();
+    const app = createAdminApp(
+      document,
+      request,
+      vi.fn(() => true),
+    );
+    await app.load();
+
+    form('toulky-krajinou')
+      .querySelector<HTMLButtonElement>(
+        '[data-photo-filename="img5.jpg"] [data-move-photo="up"]',
+      )!
+      .click();
+
+    expect(document.activeElement).toBe(
+      form('toulky-krajinou').querySelector<HTMLButtonElement>(
+        '[data-photo-filename="img5.jpg"] [data-move-photo="down"]',
+      ),
+    );
+  });
+
   test('změnou publikované galerie na koncept odešle stav draft', async () => {
     const { createAdminApp } = await import('../src/admin');
     adminMarkup();
@@ -349,6 +397,76 @@ describe('administrace galerií', () => {
       folderKeys: ['ticha-setkani', 'toulky-krajinou'],
     });
     expect(form('chybejici-slozka').textContent).toContain('Složka galerie chybí');
+  });
+
+  test('během ukládání pořadí nepovolí další přesun a požadavky se nepředběhnou', async () => {
+    const { createAdminApp } = await import('../src/admin');
+    adminMarkup();
+    let resolveOrder!: (response: Response) => void;
+    let orderCalls = 0;
+    const request = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/admin/catalog') {
+        return Response.json({ galleries: catalog });
+      }
+      orderCalls += 1;
+      if (orderCalls === 1) {
+        return new Promise<Response>((resolve) => (resolveOrder = resolve));
+      }
+      return Response.json({ ok: true });
+    });
+    const app = createAdminApp(
+      document,
+      request,
+      vi.fn(() => true),
+    );
+    await app.load();
+
+    form('ticha-setkani')
+      .querySelector<HTMLButtonElement>('[data-move-gallery="up"]')!
+      .click();
+    const secondMove = form('ticha-setkani').querySelector<HTMLButtonElement>(
+      '[data-move-gallery="down"]',
+    )!;
+    secondMove.click();
+
+    expect(secondMove.disabled).toBe(true);
+    expect(orderCalls).toBe(1);
+    resolveOrder(Response.json({ folderKeys: ['ticha-setkani', 'toulky-krajinou'] }));
+    await app.whenIdle();
+    expect(
+      form('ticha-setkani').querySelector<HTMLButtonElement>(
+        '[data-move-gallery="down"]',
+      )?.disabled,
+    ).toBe(false);
+  });
+
+  test('po chybě uložení vrátí pořadí galerií do posledního potvrzeného stavu', async () => {
+    const { createAdminApp } = await import('../src/admin');
+    adminMarkup();
+    const request = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/admin/catalog') {
+        return Response.json({ galleries: catalog });
+      }
+      return Response.json({ error: 'Pořadí nebylo uloženo.' }, { status: 500 });
+    });
+    const app = createAdminApp(
+      document,
+      request,
+      vi.fn(() => true),
+    );
+    await app.load();
+
+    form('ticha-setkani')
+      .querySelector<HTMLButtonElement>('[data-move-gallery="up"]')!
+      .click();
+    await app.whenIdle();
+
+    expect(
+      document.querySelector('[data-gallery-form]')?.getAttribute('data-folder-key'),
+    ).toBe('toulky-krajinou');
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'Pořadí se nepodařilo uložit',
+    );
   });
 
   test('archivaci nejprve potvrdí a při odmítnutí zachová původní stav', async () => {

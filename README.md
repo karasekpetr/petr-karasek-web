@@ -36,13 +36,13 @@ Projekt vyžaduje Node.js 22 nebo novější.
 
 ```sh
 npm install
-copy .dev.vars.example .dev.vars
+cp .dev.vars.example .dev.vars
 npm run d1:migrate:local
 npm run build
 npm run pages:dev
 ```
 
-Na Windows PowerShell lze místo `copy` použít
+Na Windows PowerShell lze místo `cp` použít
 `Copy-Item .dev.vars.example .dev.vars`. Pro lokální administraci nastavte v
 gitignorovaném `.dev.vars` hodnoty `ENVIRONMENT=local` a
 `LOCAL_AUTH_BYPASS=true`. Bypass funguje pouze při přesné kombinaci těchto dvou

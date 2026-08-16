@@ -86,6 +86,7 @@ export interface AdminApp {
 class AdminAppController implements AdminApp {
   private galleries: AdminGallery[] = [];
   private pendingAction: Promise<void> = Promise.resolve();
+  private busy = false;
 
   constructor(
     private readonly root: Document,
@@ -254,12 +255,15 @@ class AdminAppController implements AdminApp {
     save.className = 'admin-save';
     save.type = 'submit';
     save.textContent = 'Uložit galerii';
-    save.disabled = gallery.folderMissing;
+    save.disabled = gallery.folderMissing || this.busy;
     form.append(save);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
-      this.syncGalleryFromForm(form, gallery);
-      this.pendingAction = this.saveGallery(gallery);
+      if (this.busy) return;
+      this.syncAllForms();
+      this.busy = true;
+      this.render();
+      this.pendingAction = this.persistGallery(gallery);
     });
     article.append(form);
     return article;
@@ -382,7 +386,7 @@ class AdminAppController implements AdminApp {
       direction;
     button.textContent = direction === 'up' ? '↑' : '↓';
     button.setAttribute('aria-label', label);
-    button.disabled = disabled;
+    button.disabled = disabled || this.busy;
     button.addEventListener('click', action);
     return button;
   }
@@ -420,10 +424,8 @@ class AdminAppController implements AdminApp {
   }
 
   private movePhoto(gallery: AdminGallery, filename: string, delta: number): void {
-    const form = this.root.querySelector<HTMLFormElement>(
-      `[data-gallery-form][data-folder-key="${CSS.escape(gallery.folderKey)}"]`,
-    );
-    if (form) this.syncGalleryFromForm(form, gallery);
+    if (this.busy) return;
+    this.syncAllForms();
     const detected = gallery.photos.filter((photo) => !photo.missing);
     const missing = gallery.photos.filter((photo) => photo.missing);
     const index = detected.findIndex((photo) => photo.filename === filename);
@@ -433,10 +435,18 @@ class AdminAppController implements AdminApp {
     detected.forEach((photo, order) => (photo.order = order));
     gallery.photos = [...detected, ...missing];
     this.render();
+    this.focusOrderingControl(
+      gallery.folderKey,
+      'photo',
+      delta < 0 ? 'up' : 'down',
+      filename,
+    );
   }
 
   private moveGallery(folderKey: string, delta: number): void {
+    if (this.busy) return;
     this.syncAllForms();
+    const previousFolderKeys = this.galleries.map((gallery) => gallery.folderKey);
     const orderableGalleries = this.galleries.filter(
       (gallery) => !gallery.folderMissing,
     );
@@ -455,8 +465,70 @@ class AdminAppController implements AdminApp {
     this.galleries
       .filter((gallery) => !gallery.folderMissing)
       .forEach((gallery, order) => (gallery.order = order));
+    const folderKeys = this.galleries
+      .filter((gallery) => !gallery.folderMissing)
+      .map((gallery) => gallery.folderKey);
+    this.busy = true;
     this.render();
-    this.pendingAction = this.saveGalleryOrder();
+    this.pendingAction = this.persistGalleryOrder(
+      folderKey,
+      delta < 0 ? 'up' : 'down',
+      previousFolderKeys,
+      folderKeys,
+    );
+  }
+
+  private focusOrderingControl(
+    folderKey: string,
+    kind: 'gallery' | 'photo',
+    preferredDirection: 'up' | 'down',
+    filename?: string,
+  ): void {
+    const formSelector = `[data-gallery-form][data-folder-key="${CSS.escape(folderKey)}"]`;
+    const itemSelector = filename
+      ? ` [data-photo-filename="${CSS.escape(filename)}"]`
+      : '';
+    const preferred = this.root.querySelector<HTMLButtonElement>(
+      `${formSelector}${itemSelector} [data-move-${kind}="${preferredDirection}"]:not(:disabled)`,
+    );
+    const fallback = this.root.querySelector<HTMLButtonElement>(
+      `${formSelector}${itemSelector} [data-move-${kind}]:not(:disabled)`,
+    );
+    (preferred ?? fallback)?.focus();
+  }
+
+  private restoreGalleryOrder(folderKeys: string[]): void {
+    const galleryByKey = new Map(
+      this.galleries.map((gallery) => [gallery.folderKey, gallery]),
+    );
+    this.galleries = folderKeys.flatMap((folderKey) => {
+      const gallery = galleryByKey.get(folderKey);
+      return gallery ? [gallery] : [];
+    });
+    this.galleries
+      .filter((gallery) => !gallery.folderMissing)
+      .forEach((gallery, order) => (gallery.order = order));
+  }
+
+  private async persistGallery(gallery: AdminGallery): Promise<void> {
+    await this.saveGallery(gallery);
+    this.syncAllForms();
+    this.busy = false;
+    this.render();
+  }
+
+  private async persistGalleryOrder(
+    folderKey: string,
+    direction: 'up' | 'down',
+    previousFolderKeys: string[],
+    folderKeys: string[],
+  ): Promise<void> {
+    const saved = await this.saveGalleryOrder(folderKeys);
+    this.syncAllForms();
+    if (!saved) this.restoreGalleryOrder(previousFolderKeys);
+    this.busy = false;
+    this.render();
+    this.focusOrderingControl(folderKey, 'gallery', direction);
   }
 
   private galleryDocument(gallery: AdminGallery): GalleryDocument {
@@ -526,24 +598,22 @@ class AdminAppController implements AdminApp {
     }
   }
 
-  private async saveGalleryOrder(): Promise<void> {
+  private async saveGalleryOrder(folderKeys: string[]): Promise<boolean> {
     this.setMessage('Ukládám pořadí galerií…', 'status');
     try {
       const response = await this.request('/api/admin/galleries/order', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          folderKeys: this.galleries
-            .filter((gallery) => !gallery.folderMissing)
-            .map((gallery) => gallery.folderKey),
-        }),
+        body: JSON.stringify({ folderKeys }),
       });
       if (!response.ok) throw await apiError(response);
       this.setMessage('Pořadí galerií bylo uloženo.', 'status');
+      return true;
     } catch (error) {
       const detail =
         error instanceof ApiError ? error.message : 'Zkontrolujte připojení.';
       this.setMessage(`Pořadí se nepodařilo uložit: ${detail}`, 'alert');
+      return false;
     }
   }
 }
