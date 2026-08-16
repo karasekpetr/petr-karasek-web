@@ -5,25 +5,8 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-describe('gallery catalogue', () => {
-  test('offers five uniquely addressable Czech sample galleries', async () => {
-    const { galleries, getGallery } = await import('../src/gallery-data');
-
-    expect(galleries).toHaveLength(5);
-    expect(new Set(galleries.map((gallery) => gallery.slug)).size).toBe(5);
-    expect(getGallery('toulky-krajinou')?.title).toBe('Toulky krajinou');
-    expect(getGallery('neexistuje')).toBeUndefined();
-    expect(galleries.every((gallery) => gallery.photos.length >= 3)).toBe(true);
-    expect(galleries[0].photos.map((photo) => photo.src)).toEqual([
-      '/galleries/toulky-krajinou/img1.jpeg',
-      '/galleries/toulky-krajinou/img5.jpg',
-      '/galleries/toulky-krajinou/img3.jpeg',
-    ]);
-  });
-});
-
 describe('lightbox', () => {
-  test('opens a selected photo and wraps keyboard navigation', async () => {
+  test('otevře API fotografii a cyklicky prochází klávesnicí', async () => {
     const { mountLightbox } = await import('../src/lightbox');
     document.body.innerHTML = `
       <button data-photo-index="0">První fotografie</button>
@@ -39,13 +22,23 @@ describe('lightbox', () => {
     const photos = [
       {
         id: 'first',
-        src: '/first.jpg',
+        filename: 'first.jpg',
+        url: '/first.jpg',
         width: 800,
         height: 600,
+        mimeType: 'image/jpeg' as const,
         alt: 'První',
         caption: 'Popisek první',
       },
-      { id: 'second', src: '/second.jpg', width: 900, height: 600, alt: 'Druhá' },
+      {
+        id: 'second',
+        filename: 'second.jpg',
+        url: '/second.jpg',
+        width: 900,
+        height: 600,
+        mimeType: 'image/jpeg' as const,
+        alt: 'Druhá',
+      },
     ];
 
     const dispose = mountLightbox(document, photos);

@@ -9,6 +9,7 @@ export default defineConfig({
         home: resolve(import.meta.dirname, 'index.html'),
         gallery: resolve(import.meta.dirname, 'gallery.html'),
         about: resolve(import.meta.dirname, 'about.html'),
+        admin: resolve(import.meta.dirname, 'admin.html'),
       },
     },
   },

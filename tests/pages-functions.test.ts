@@ -83,7 +83,7 @@ class EndpointDatabase implements D1Database {
 
 function environment(database: EndpointDatabase, local = true) {
   return {
-    GALLERY_DB: database,
+    DB: database,
     ENVIRONMENT: local ? 'local' : 'production',
     LOCAL_AUTH_BYPASS: local ? 'true' : 'false',
   };
@@ -240,7 +240,7 @@ describe('admin gallery Pages Functions', () => {
     const response = await getAdminCatalog({
       ...base,
       env: {
-        GALLERY_DB: database,
+        DB: database,
         ENVIRONMENT: 'production',
         LOCAL_AUTH_BYPASS: 'false',
         ACCESS_TEAM_DOMAIN: teamDomain,

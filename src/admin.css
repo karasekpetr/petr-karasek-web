@@ -1,0 +1,257 @@
+@import './styles.css';
+
+body[data-admin-page-root] {
+  background: #0e0e0c;
+}
+
+.admin-page {
+  width: min(100% - 2rem, 88rem);
+  min-height: 75vh;
+  margin: 0 auto;
+  padding: clamp(3rem, 7vw, 7rem) 0;
+}
+
+.admin-page__heading {
+  max-width: 52rem;
+  margin-bottom: 3rem;
+}
+
+.admin-page__heading h1 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: clamp(3rem, 7vw, 6rem);
+  font-weight: 400;
+}
+
+.admin-page__heading p:last-child,
+.admin-gallery__header p {
+  color: var(--muted);
+}
+
+.admin-status {
+  margin: 0 0 2rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  background: #171715;
+}
+
+.admin-status--alert,
+.admin-warnings {
+  border-color: rgb(222 158 104 / 55%);
+  color: #f2c89f;
+}
+
+.admin-catalog {
+  display: grid;
+  gap: 2rem;
+}
+
+.admin-gallery {
+  padding: clamp(1.25rem, 3vw, 2.5rem);
+  border: 1px solid var(--line);
+  background: #11110f;
+}
+
+.admin-gallery form,
+.admin-gallery fieldset {
+  display: grid;
+  gap: 1rem;
+}
+
+.admin-gallery fieldset {
+  min-width: 0;
+  margin: 2rem 0 0;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+}
+
+.admin-gallery legend {
+  padding: 0 0.5rem;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.admin-gallery__header {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 0.4rem 2rem;
+}
+
+.admin-gallery__header h2,
+.admin-gallery__header p {
+  margin: 0;
+}
+
+.admin-gallery__header h2 {
+  font-family: var(--serif);
+  font-size: clamp(1.8rem, 4vw, 3rem);
+  font-weight: 400;
+}
+
+.admin-badge {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 100vw;
+  color: var(--muted);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.admin-badge--published {
+  border-color: rgb(150 190 144 / 50%);
+  color: #b6d4ae;
+}
+
+.admin-badge--archived {
+  color: #d1a98c;
+}
+
+.admin-warnings {
+  margin-top: 1rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid;
+}
+
+.admin-warnings ul {
+  margin-bottom: 0;
+  padding-left: 1.3rem;
+}
+
+.admin-field {
+  display: grid;
+  gap: 0.45rem;
+  color: #c9c7c0;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.admin-field input,
+.admin-field textarea,
+.admin-field select {
+  width: 100%;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--text);
+  background: #0b0b0a;
+  font: inherit;
+  font-weight: 400;
+}
+
+.admin-cover {
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+}
+
+.admin-cover legend {
+  grid-column: 1 / -1;
+}
+
+.admin-cover__option {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.admin-photo {
+  display: grid;
+  grid-template-columns: minmax(7rem, 10rem) 1fr 1fr auto;
+  align-items: start;
+  gap: 1rem;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-photo:last-child {
+  border-bottom: 0;
+}
+
+.admin-photo img {
+  width: 100%;
+  height: 7rem;
+  object-fit: cover;
+}
+
+.admin-photo code {
+  grid-column: 1;
+  overflow-wrap: anywhere;
+}
+
+.admin-photo img + code {
+  grid-row: 2;
+}
+
+.admin-photo--missing {
+  grid-template-columns: 1fr;
+  color: #d1a98c;
+}
+
+.admin-ordering {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.admin-ordering button,
+.admin-save {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  border: 1px solid var(--line);
+  color: var(--text);
+  background: #171715;
+  cursor: pointer;
+}
+
+.admin-ordering button:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.admin-save {
+  width: fit-content;
+  margin-top: 1.5rem;
+  padding: 0.8rem 1.2rem;
+  border-color: var(--accent);
+}
+
+.page-message {
+  width: 100%;
+  padding: 2rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.page-message--alert {
+  color: #f2c89f;
+}
+
+@media (max-width: 55rem) {
+  .admin-photo {
+    grid-template-columns: 8rem 1fr;
+  }
+
+  .admin-photo .admin-field,
+  .admin-photo .admin-ordering {
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 36rem) {
+  .admin-gallery__header,
+  .admin-photo {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-badge,
+  .admin-photo .admin-field,
+  .admin-photo .admin-ordering {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .admin-photo img {
+    height: 12rem;
+  }
+}

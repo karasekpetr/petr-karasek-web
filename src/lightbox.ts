@@ -1,6 +1,6 @@
-import type { Photo } from './gallery-data';
+import type { PublicPhoto } from './gallery-types';
 
-export function mountLightbox(root: Document, photos: Photo[]): () => void {
+export function mountLightbox(root: Document, photos: PublicPhoto[]): () => void {
   const overlay = root.querySelector<HTMLElement>('[data-lightbox]');
   const image = root.querySelector<HTMLImageElement>('[data-lightbox-image]');
   const caption = root.querySelector<HTMLElement>('[data-lightbox-caption]');
@@ -12,7 +12,7 @@ export function mountLightbox(root: Document, photos: Photo[]): () => void {
   const showPhoto = (index: number) => {
     currentIndex = (index + photos.length) % photos.length;
     const photo = photos[currentIndex];
-    image.src = photo.src;
+    image.src = photo.url;
     image.alt = photo.alt;
     caption.textContent = photo.caption ?? '';
     caption.hidden = !photo.caption;

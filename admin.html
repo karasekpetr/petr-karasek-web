@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#0b0b0a" />
+    <title>Správa galerií — Petr Karásek</title>
+    <script type="module" src="/src/admin.ts"></script>
+  </head>
+  <body data-admin-page-root>
+    <header class="site-header">
+      <a class="wordmark" href="index.html" aria-label="Petr Karásek — úvodní stránka">
+        <span>Petr Karásek</span>
+        <small>Fotografie</small>
+      </a>
+      <nav class="site-nav" aria-label="Navigace administrace">
+        <a href="index.html">Veřejný web</a>
+      </nav>
+    </header>
+
+    <main class="admin-page" data-admin-page>
+      <header class="admin-page__heading">
+        <p class="eyebrow">Chráněná administrace</p>
+        <h1>Správa galerií</h1>
+        <p>
+          Upravujte metadata a pořadí. Soubory fotografií se spravují pouze v
+          repozitáři.
+        </p>
+      </header>
+      <div data-admin-status aria-live="polite"></div>
+      <div class="admin-catalog" data-admin-catalog></div>
+    </main>
+
+    <footer class="site-footer">
+      <span>© 2026 Petr Karásek</span>
+      <a href="index.html">Zpět na veřejný web <span aria-hidden="true">↗</span></a>
+    </footer>
+  </body>
+</html>

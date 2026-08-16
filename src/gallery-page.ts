@@ -1,25 +1,57 @@
-import { getGallery, type Gallery } from './gallery-data';
+import { type PublicGallery, parsePublicGallery } from './gallery-types';
 import { mountJustifiedGrid } from './justified-grid';
 import { mountLightbox } from './lightbox';
 import './styles.css';
 
-export function renderGalleryContent(
+type RequestFunction = (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) => Promise<Response>;
+
+function renderGalleryMessage(
   root: Document,
-  gallery: Gallery | undefined,
+  message: string,
+  role: 'status' | 'alert',
 ): void {
+  const heading = root.querySelector<HTMLElement>('[data-gallery-heading]');
+  const grid = root.querySelector<HTMLElement>('[data-photo-grid]');
+  if (!heading) return;
+  const paragraph = root.createElement('p');
+  paragraph.className = `page-message page-message--${role}`;
+  paragraph.setAttribute('role', role);
+  paragraph.textContent = message;
+  heading.replaceChildren(paragraph);
+  grid?.replaceChildren();
+}
+
+function renderNotFound(root: Document): void {
   const page = root.querySelector<HTMLElement>('[data-gallery-page]');
   if (!page) return;
+  root.title = 'Galerie nebyla nalezena — Petr Karásek';
+  const section = root.createElement('section');
+  section.className = 'not-found';
+  const eyebrow = root.createElement('p');
+  eyebrow.className = 'eyebrow';
+  eyebrow.textContent = 'Chyba 404';
+  const heading = root.createElement('h1');
+  heading.textContent = 'Galerie nebyla nalezena';
+  const explanation = root.createElement('p');
+  explanation.textContent =
+    'Odkaz možná není aktuální nebo galerie není veřejně dostupná.';
+  const link = root.createElement('a');
+  link.className = 'text-link';
+  link.href = 'index.html';
+  link.textContent = 'Zpět na všechny galerie →';
+  section.append(eyebrow, heading, explanation, link);
+  page.replaceChildren(section);
+}
 
+export function renderGalleryContent(
+  root: Document,
+  gallery: PublicGallery | undefined,
+): void {
   if (!gallery) {
-    root.title = 'Galerie nebyla nalezena — Petr Karásek';
-    page.innerHTML = `
-      <section class="not-found">
-        <p class="eyebrow">Chyba 404</p>
-        <h1>Galerie nebyla nalezena</h1>
-        <p>Odkaz možná není aktuální nebo byla galerie přesunuta.</p>
-        <a class="text-link" href="index.html">Zpět na všechny galerie <span>→</span></a>
-      </section>
-    `;
+    renderNotFound(root);
     return;
   }
 
@@ -28,46 +60,88 @@ export function renderGalleryContent(
   const grid = root.querySelector<HTMLElement>('[data-photo-grid]');
   if (!heading || !grid) return;
 
-  heading.innerHTML = `
-    <a class="back-link" href="index.html#galerie">← Všechny galerie</a>
-    <div class="gallery-heading__meta">
-      <p class="eyebrow">Fotografická série · ${gallery.photos.length} fotografie</p>
-      <h1>${gallery.title}</h1>
-    </div>
-    <p class="gallery-intro" data-gallery-intro>${gallery.intro}</p>
-  `;
+  const backLink = root.createElement('a');
+  backLink.className = 'back-link';
+  backLink.href = 'index.html#galerie';
+  backLink.textContent = '← Všechny galerie';
+  const meta = root.createElement('div');
+  meta.className = 'gallery-heading__meta';
+  const eyebrow = root.createElement('p');
+  eyebrow.className = 'eyebrow';
+  eyebrow.textContent = `Fotografická série · ${formatPhotoCount(gallery.photos.length)}`;
+  const title = root.createElement('h1');
+  title.textContent = gallery.title;
+  meta.append(eyebrow, title);
+  const introduction = root.createElement('p');
+  introduction.className = 'gallery-intro';
+  introduction.dataset.galleryIntro = '';
+  introduction.textContent = gallery.introduction;
+  heading.replaceChildren(backLink, meta, introduction);
 
-  grid.innerHTML = gallery.photos
-    .map(
-      (photo, index) => `
-        <button
-          class="photo-tile"
-          type="button"
-          data-photo-index="${index}"
-          data-layout-id="${photo.id}"
-          data-width="${photo.width}"
-          data-height="${photo.height}"
-          aria-label="Zobrazit fotografii: ${photo.alt}"
-        >
-          <img
-            src="${photo.src}"
-            width="${photo.width}"
-            height="${photo.height}"
-            alt="${photo.alt}"
-            loading="${index === 0 ? 'eager' : 'lazy'}"
-          >
-        </button>
-      `,
-    )
-    .join('');
+  const fragment = root.createDocumentFragment();
+  gallery.photos.forEach((photo, index) => {
+    const button = root.createElement('button');
+    button.className = 'photo-tile';
+    button.type = 'button';
+    button.dataset.photoIndex = String(index);
+    button.dataset.layoutId = photo.id;
+    button.dataset.width = String(photo.width);
+    button.dataset.height = String(photo.height);
+    button.setAttribute('aria-label', `Zobrazit fotografii: ${photo.alt}`);
+    const image = root.createElement('img');
+    image.src = photo.url;
+    image.width = photo.width;
+    image.height = photo.height;
+    image.alt = photo.alt;
+    image.loading = index === 0 ? 'eager' : 'lazy';
+    button.append(image);
+    fragment.append(button);
+  });
+  grid.replaceChildren(fragment);
 }
 
-function startGalleryPage(): void {
-  const slug = new URLSearchParams(window.location.search).get('slug') ?? '';
-  const gallery = getGallery(slug);
-  renderGalleryContent(document, gallery);
-  if (!gallery) return;
+function formatPhotoCount(count: number): string {
+  if (count === 1) return '1 fotografie';
+  if (count >= 2 && count <= 4) return `${count} fotografie`;
+  return `${count} fotografií`;
+}
 
+export async function loadGalleryPage(
+  root: Document,
+  folderKey: string,
+  request: RequestFunction = fetch,
+): Promise<PublicGallery | null> {
+  if (!folderKey) {
+    renderNotFound(root);
+    return null;
+  }
+  renderGalleryMessage(root, 'Načítám galerii…', 'status');
+  try {
+    const response = await request(
+      `/api/public/galleries/${encodeURIComponent(folderKey)}`,
+    );
+    if (response.status === 404) {
+      renderNotFound(root);
+      return null;
+    }
+    if (!response.ok) throw new Error(`API odpovědělo stavem ${response.status}.`);
+    const gallery = parsePublicGallery(await response.json());
+    renderGalleryContent(root, gallery);
+    return gallery;
+  } catch {
+    renderGalleryMessage(
+      root,
+      'Galerii se nepodařilo načíst. Zkuste stránku obnovit.',
+      'alert',
+    );
+    return null;
+  }
+}
+
+async function startGalleryPage(): Promise<void> {
+  const folderKey = new URLSearchParams(window.location.search).get('slug') ?? '';
+  const gallery = await loadGalleryPage(document, folderKey);
+  if (!gallery) return;
   const grid = document.querySelector<HTMLElement>('[data-photo-grid]');
   if (grid) {
     mountJustifiedGrid(grid, '[data-photo-index]', {
@@ -79,4 +153,4 @@ function startGalleryPage(): void {
   mountLightbox(document, gallery.photos);
 }
 
-if (document.querySelector('[data-gallery-page]')) startGalleryPage();
+if (document.querySelector('[data-gallery-page]')) void startGalleryPage();

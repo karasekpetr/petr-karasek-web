@@ -9,7 +9,7 @@ import { GalleryValidationError } from './gallery-domain';
 import { GalleryRepository } from './gallery-repository';
 
 export interface GalleryEnvironment extends AccessEnvironment {
-  GALLERY_DB: D1Database;
+  DB: D1Database;
 }
 
 export interface PagesFunctionContext {
@@ -19,7 +19,7 @@ export interface PagesFunctionContext {
 }
 
 export function repositoryFor(environment: GalleryEnvironment): GalleryRepository {
-  return new GalleryRepository(environment.GALLERY_DB, galleryManifest);
+  return new GalleryRepository(environment.DB, galleryManifest);
 }
 
 export function jsonResponse(body: unknown, status = 200): Response {

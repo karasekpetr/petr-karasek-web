@@ -7,3 +7,15 @@ test('exposes a plugins array for Cloudflare deployment integration', () => {
 
   expect(config.plugins).toEqual([]);
 });
+
+test('builds the Czech admin page as a separate Vite entry', () => {
+  const config = viteConfig as UserConfig;
+  const input = config.build?.rollupOptions?.input;
+
+  expect(input).toMatchObject({
+    home: expect.stringMatching(/index\.html$/),
+    gallery: expect.stringMatching(/gallery\.html$/),
+    about: expect.stringMatching(/about\.html$/),
+    admin: expect.stringMatching(/admin\.html$/),
+  });
+});

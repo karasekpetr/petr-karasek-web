@@ -1,23 +1,122 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+
+import type { PublicGallery } from '../src/gallery-types';
+
+const galleries: PublicGallery[] = [
+  {
+    folderKey: 'toulky-krajinou',
+    title: 'Toulky krajinou',
+    introduction: 'Cesty, na kterých není kam spěchat.',
+    cover: {
+      id: 'img1.jpeg',
+      filename: 'img1.jpeg',
+      url: '/galleries/toulky-krajinou/img1.jpeg',
+      width: 1200,
+      height: 800,
+      mimeType: 'image/jpeg',
+      alt: 'Lesní cesta vedoucí k horskému jezeru',
+    },
+    photos: [
+      {
+        id: 'img1.jpeg',
+        filename: 'img1.jpeg',
+        url: '/galleries/toulky-krajinou/img1.jpeg',
+        width: 1200,
+        height: 800,
+        mimeType: 'image/jpeg',
+        alt: 'Lesní cesta vedoucí k horskému jezeru',
+      },
+      {
+        id: 'img5.jpg',
+        filename: 'img5.jpg',
+        url: '/galleries/toulky-krajinou/img5.jpg',
+        width: 900,
+        height: 1200,
+        mimeType: 'image/jpeg',
+        alt: 'Horské jezero pod večerní oblohou',
+      },
+      {
+        id: 'img3.jpeg',
+        filename: 'img3.jpeg',
+        url: '/galleries/toulky-krajinou/img3.jpeg',
+        width: 1200,
+        height: 800,
+        mimeType: 'image/jpeg',
+        alt: 'Louka v posledním světle',
+      },
+    ],
+  },
+  {
+    folderKey: 'ticha-setkani',
+    title: 'Tichá setkání',
+    introduction: 'Blízkost, klid a pozornost.',
+    cover: {
+      id: 'img2.webp',
+      filename: 'img2.webp',
+      url: '/galleries/ticha-setkani/img2.webp',
+      width: 900,
+      height: 1200,
+      mimeType: 'image/webp',
+      alt: 'Detail pelikána v měkkém světle',
+    },
+    photos: [
+      {
+        id: 'img2.webp',
+        filename: 'img2.webp',
+        url: '/galleries/ticha-setkani/img2.webp',
+        width: 900,
+        height: 1200,
+        mimeType: 'image/webp',
+        alt: 'Detail pelikána v měkkém světle',
+      },
+      {
+        id: 'img4.jpg',
+        filename: 'img4.jpg',
+        url: '/galleries/ticha-setkani/img4.jpg',
+        width: 1200,
+        height: 800,
+        mimeType: 'image/jpeg',
+        alt: 'Bílý leknín na vodní hladině',
+      },
+    ],
+  },
+];
+
+function homeMarkup(): void {
+  document.body.innerHTML = '<div data-gallery-navigation></div>';
+}
+
+function galleryMarkup(): void {
+  document.body.innerHTML = `
+    <main data-gallery-page>
+      <section data-gallery-heading></section>
+      <section data-photo-grid></section>
+    </main>
+  `;
+}
 
 afterEach(() => {
   document.body.innerHTML = '';
   document.title = '';
+  vi.restoreAllMocks();
 });
 
-describe('public pages', () => {
-  test('renders every gallery as an image-led Czech link on the home page', async () => {
+describe('veřejné stránky', () => {
+  test('vykreslí přesně dvě API galerie a pět unikátních fotografií bez statického katalogu', async () => {
     const { renderGalleryNavigation } = await import('../src/home');
-    const { galleries } = await import('../src/gallery-data');
-    document.body.innerHTML = '<div data-gallery-navigation></div>';
+    homeMarkup();
 
     renderGalleryNavigation(document, galleries);
 
     const links = [
       ...document.querySelectorAll<HTMLAnchorElement>('[data-gallery-card]'),
     ];
-    expect(links).toHaveLength(5);
+    expect(links).toHaveLength(2);
+    expect(
+      new Set(galleries.flatMap((gallery) => gallery.photos.map((photo) => photo.url)))
+        .size,
+    ).toBe(5);
     expect(links[0].href).toContain('gallery.html?slug=toulky-krajinou');
     expect(links[0].querySelector('img')?.alt).toBe(
       'Lesní cesta vedoucí k horskému jezeru',
@@ -26,15 +125,44 @@ describe('public pages', () => {
     expect(links[0].textContent).toContain('3 fotografie');
   });
 
-  test('renders a gallery introduction and accessible photo controls', async () => {
+  test('ukáže načítání a po odpovědi vykreslí katalog z veřejného API', async () => {
+    const { loadHomePage } = await import('../src/home');
+    homeMarkup();
+    let resolveResponse!: (response: Response) => void;
+    const request = vi.fn(
+      () => new Promise<Response>((resolve) => (resolveResponse = resolve)),
+    );
+
+    const loading = loadHomePage(document, request);
+    expect(document.querySelector('[role="status"]')?.textContent).toContain(
+      'Načítám galerie',
+    );
+
+    resolveResponse(Response.json({ galleries }));
+    await loading;
+
+    expect(request).toHaveBeenCalledWith('/api/public/galleries');
+    expect(document.querySelectorAll('[data-gallery-card]')).toHaveLength(2);
+  });
+
+  test('při chybě nebo neplatných metadatech ukáže českou chybu bez záložních galerií', async () => {
+    const { loadHomePage } = await import('../src/home');
+    homeMarkup();
+
+    await loadHomePage(
+      document,
+      vi.fn(async () => Response.json({ galleries: [{ title: 'Neplatná' }] })),
+    );
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'Galerie se nepodařilo načíst',
+    );
+    expect(document.querySelectorAll('[data-gallery-card]')).toHaveLength(0);
+  });
+
+  test('vykreslí úvod galerie a přístupné ovládací prvky fotografií', async () => {
     const { renderGalleryContent } = await import('../src/gallery-page');
-    const { galleries } = await import('../src/gallery-data');
-    document.body.innerHTML = `
-      <main data-gallery-page>
-        <div data-gallery-heading></div>
-        <div data-photo-grid></div>
-      </main>
-    `;
+    galleryMarkup();
 
     renderGalleryContent(document, galleries[0]);
 
@@ -49,13 +177,53 @@ describe('public pages', () => {
     ).toBe('Zobrazit fotografii: Lesní cesta vedoucí k horskému jezeru');
   });
 
-  test('shows a useful route home when the gallery slug does not exist', async () => {
-    const { renderGalleryContent } = await import('../src/gallery-page');
-    document.body.innerHTML = '<main data-gallery-page></main>';
+  test('na detailu načte zakódovaný klíč složky a ukáže stav načítání', async () => {
+    const { loadGalleryPage } = await import('../src/gallery-page');
+    galleryMarkup();
+    let resolveResponse!: (response: Response) => void;
+    const request = vi.fn(
+      () => new Promise<Response>((resolve) => (resolveResponse = resolve)),
+    );
 
-    renderGalleryContent(document, undefined);
+    const loading = loadGalleryPage(document, 'toulky krajinou', request);
+    expect(document.querySelector('[role="status"]')?.textContent).toContain(
+      'Načítám galerii',
+    );
+
+    resolveResponse(Response.json({ gallery: galleries[0] }));
+    await loading;
+
+    expect(request).toHaveBeenCalledWith('/api/public/galleries/toulky%20krajinou');
+    expect(document.querySelector('h1')?.textContent).toBe('Toulky krajinou');
+  });
+
+  test('pro chybějící slug nebo odpověď 404 nabídne užitečný návrat domů', async () => {
+    const { loadGalleryPage } = await import('../src/gallery-page');
+    galleryMarkup();
+    const request = vi.fn(async () =>
+      Response.json({ error: 'Galerie nebyla nalezena.' }, { status: 404 }),
+    );
+
+    await loadGalleryPage(document, 'neni', request);
 
     expect(document.querySelector('h1')?.textContent).toBe('Galerie nebyla nalezena');
     expect(document.querySelector('a')?.getAttribute('href')).toBe('index.html');
+  });
+
+  test('síťovou chybu detailu oznámí česky', async () => {
+    const { loadGalleryPage } = await import('../src/gallery-page');
+    galleryMarkup();
+
+    await loadGalleryPage(
+      document,
+      'toulky-krajinou',
+      vi.fn(async () => {
+        throw new Error('offline');
+      }),
+    );
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'Galerii se nepodařilo načíst',
+    );
   });
 });

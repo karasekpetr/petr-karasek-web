@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // BLOKER: Nahraďte výhradně hodnotou staženou přes `wrangler pages download config`.
+  // K 2026-08-16 nebyl Wrangler přihlášen a existující název projektu nešlo ověřit.
+  "name": "replace-with-existing-pages-project",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-08-16",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "petr-karasek-gallery",
+      // Úmyslně neplatný nulový sentinel, nikoli produkční UUID.
+      // Po vytvoření/ověření D1 jej nahraďte skutečným database_id.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+  ],
+}
