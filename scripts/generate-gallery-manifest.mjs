@@ -15,21 +15,74 @@ function malformedImage(type, filePath, reason) {
   throw new Error(`Malformed ${type} image: ${filePath} (${reason})`);
 }
 
+function crc32(bytes) {
+  let checksum = 0xffffffff;
+  for (const byte of bytes) {
+    checksum ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      checksum = (checksum >>> 1) ^ ((checksum & 1) === 0 ? 0 : 0xedb88320);
+    }
+  }
+  return (checksum ^ 0xffffffff) >>> 0;
+}
+
 function readPngDimensions(bytes, filePath) {
   const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  if (bytes.length < 24 || !signature.every((value, index) => bytes[index] === value)) {
+  if (
+    bytes.length < signature.length ||
+    !signature.every((value, index) => bytes[index] === value)
+  ) {
     malformedImage('PNG', filePath, 'missing PNG signature');
   }
-  if (bytes.toString('ascii', 12, 16) !== 'IHDR') {
-    malformedImage('PNG', filePath, 'missing IHDR header');
+
+  let offset = signature.length;
+  let dimensions;
+  let hasImageData = false;
+
+  while (offset < bytes.length) {
+    if (offset + 12 > bytes.length) {
+      malformedImage('PNG', filePath, 'truncated chunk');
+    }
+    const chunkLength = bytes.readUInt32BE(offset);
+    const chunkType = bytes.toString('ascii', offset + 4, offset + 8);
+    const dataOffset = offset + 8;
+    const crcOffset = dataOffset + chunkLength;
+    const nextOffset = crcOffset + 4;
+    if (nextOffset > bytes.length) {
+      malformedImage('PNG', filePath, `truncated ${chunkType} chunk`);
+    }
+    if (
+      bytes.readUInt32BE(crcOffset) !== crc32(bytes.subarray(offset + 4, crcOffset))
+    ) {
+      malformedImage('PNG', filePath, `invalid ${chunkType} chunk CRC`);
+    }
+
+    if (!dimensions) {
+      if (chunkType !== 'IHDR' || chunkLength !== 13) {
+        malformedImage('PNG', filePath, 'missing complete IHDR chunk');
+      }
+      const width = bytes.readUInt32BE(dataOffset);
+      const height = bytes.readUInt32BE(dataOffset + 4);
+      if (width === 0 || height === 0) {
+        malformedImage('PNG', filePath, 'zero dimensions');
+      }
+      dimensions = { width, height };
+    } else if (chunkType === 'IDAT') {
+      hasImageData = true;
+    } else if (chunkType === 'IEND') {
+      if (chunkLength !== 0 || nextOffset !== bytes.length) {
+        malformedImage('PNG', filePath, 'invalid IEND chunk');
+      }
+      if (!hasImageData) {
+        malformedImage('PNG', filePath, 'missing IDAT chunk');
+      }
+      return dimensions;
+    }
+
+    offset = nextOffset;
   }
 
-  const width = bytes.readUInt32BE(16);
-  const height = bytes.readUInt32BE(20);
-  if (width === 0 || height === 0) {
-    malformedImage('PNG', filePath, 'zero dimensions');
-  }
-  return { width, height };
+  malformedImage('PNG', filePath, 'missing IEND chunk');
 }
 
 function readJpegDimensions(bytes, filePath) {
@@ -80,6 +133,9 @@ function readWebpDimensions(bytes, filePath) {
     bytes.toString('ascii', 8, 12) !== 'WEBP'
   ) {
     malformedImage('WebP', filePath, 'missing RIFF/WEBP header');
+  }
+  if (bytes.readUInt32LE(4) !== bytes.length - 8) {
+    malformedImage('WebP', filePath, 'invalid RIFF container length');
   }
 
   let offset = 12;

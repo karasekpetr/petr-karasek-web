@@ -34,10 +34,10 @@ async function createFixture() {
   await writeFile(join(galleriesDirectory, 'z-photos', 'notes.txt'), 'not an image');
   await writeFile(
     join(galleriesDirectory, 'z-photos', 'tiny.png'),
-    Buffer.from([
-      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49,
-      0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03,
-    ]),
+    Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000020000000308000000009c81815d0000000b49444154789c636080020000090001fb52b8a90000000049454e44ae426082',
+      'hex',
+    ),
   );
 
   return {
@@ -138,6 +138,34 @@ describe('gallery manifest generator', () => {
 
     expect(() => generateManifest(galleriesDirectory, outputFile)).toThrow(
       /Malformed JPEG image: z-photos\/broken\.jpg/,
+    );
+  });
+
+  test('fails when a PNG is truncated after its dimension fields', async () => {
+    const { galleriesDirectory, outputFile } = await createFixture();
+    await writeFile(
+      join(galleriesDirectory, 'z-photos', 'broken.png'),
+      Buffer.from('89504e470d0a1a0a0000000d494844520000000200000003', 'hex'),
+    );
+
+    expect(() => generateManifest(galleriesDirectory, outputFile)).toThrow(
+      /Malformed PNG image: z-photos\/broken\.png/,
+    );
+  });
+
+  test('fails when a WebP RIFF container is truncated after a VP8X chunk', async () => {
+    const { galleriesDirectory, outputFile } = await createFixture();
+    await writeFile(
+      join(galleriesDirectory, 'z-photos', 'broken.webp'),
+      Buffer.from([
+        0x52, 0x49, 0x46, 0x46, 0x17, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56,
+        0x50, 0x38, 0x58, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+        0x00, 0x00, 0x01, 0x00,
+      ]),
+    );
+
+    expect(() => generateManifest(galleriesDirectory, outputFile)).toThrow(
+      /Malformed WebP image: z-photos\/broken\.webp/,
     );
   });
 
