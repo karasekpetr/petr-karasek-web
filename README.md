@@ -1,27 +1,44 @@
-# Petr Karasek Photography
+# Petr Karásek — fotografické portfolio
 
-A personal photo gallery, starting with a dependency-free static landing page
-hosted on Cloudflare Pages.
+České fotografické portfolio s responzivními galeriemi, krátkými autorskými
+texty a fullscreen prohlížečem fotografií. Web je připravený jako statický
+Vite build pro Cloudflare Pages; fotografie zatím používá přímo z adresáře
+`data/`.
 
-## Local development
+## Lokální vývoj
 
-Open `index.html` in a browser, or serve the repository root with any static
-file server. Run the automated page check with:
+Vyžaduje Node.js 22 nebo novější.
 
 ```sh
-node --test
+npm install
+npm run dev
 ```
 
-## Cloudflare Pages deployment
+Vývojový server vypíše lokální adresu do terminálu.
 
-The GitHub repository is connected to Cloudflare Pages. Configure the Pages
-project with:
+## Kontroly
+
+```sh
+npm test
+npm run lint
+npm run build
+```
+
+- `npm test` spustí testy rozložení, katalogu, stránek a lightboxu.
+- `npm run lint` ověří TypeScript, JavaScript a formátování.
+- `npm run build` provede typovou kontrolu a vytvoří produkční adresář `dist/`.
+
+## Cloudflare Pages
+
+Nastavení projektu:
 
 - Production branch: `main`
-- Framework preset: `None`
-- Build command: `exit 0`
-- Build output directory: `/`
+- Framework preset: `Vite`
+- Build command: `npm run build`
+- Build output directory: `dist`
+- Root directory: `/`
 
-After that one-time configuration, every push to `main` creates a production
-deployment. Pull requests and other branches receive preview deployments when
-branch previews are enabled in Cloudflare.
+Každý push do produkční větve následně vytvoří nový deployment. R2, D1 a
+administrace nejsou součástí této první verze; katalog v `src/gallery-data.ts`
+je od vykreslování oddělený, aby jej později bylo možné nahradit serverovými
+daty.

@@ -1,27 +1,58 @@
 <!doctype html>
-<html lang="en">
+<html lang="cs">
   <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Petr Karasek's personal photo gallery is coming soon."
-    >
-    <title>Petr Karasek — Photography</title>
-    <link rel="stylesheet" href="styles.css">
+      content="Autorské fotografické portfolio Petra Karáska — krajina, světlo a tiché okamžiky."
+    />
+    <meta name="theme-color" content="#0b0b0a" />
+    <title>Petr Karásek — Fotografické portfolio</title>
+    <script type="module" src="/src/home.ts"></script>
   </head>
-  <body>
-    <main class="hero">
-      <div class="frame" aria-hidden="true"></div>
-      <section class="intro" aria-labelledby="page-title">
-        <p class="eyebrow">Petr Karasek · Photography</p>
-        <h1 id="page-title">Hello, world.</h1>
-        <p class="summary">
-          A personal photo gallery of places, people, and quiet moments is
-          taking shape here.
-        </p>
-        <p class="status"><span></span> Coming soon</p>
+  <body data-home-page>
+    <header class="site-header site-header--home">
+      <a class="wordmark" href="index.html" aria-label="Petr Karásek — úvodní stránka">
+        <span>Petr Karásek</span>
+        <small>Fotografie</small>
+      </a>
+      <nav class="site-nav" aria-label="Hlavní navigace">
+        <a class="is-active" href="#galerie">Galerie</a>
+        <a href="about.html">O mně</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="home-hero" aria-labelledby="page-title">
+        <div class="home-hero__content">
+          <p class="eyebrow">Autorské fotografické portfolio</p>
+          <h1 id="page-title">Světlo.<br />Příběhy.<br /><em>Okamžiky.</em></h1>
+          <p class="home-hero__lead">
+            Fotografie krajiny, setkání a tichých míst mezi nimi.
+          </p>
+        </div>
+        <a class="discover-link" href="#galerie">
+          Objevovat galerie
+          <span aria-hidden="true">↓</span>
+        </a>
+      </section>
+
+      <section class="gallery-section" id="galerie" aria-labelledby="gallery-title">
+        <div class="section-heading">
+          <p class="eyebrow">Výběr</p>
+          <h2 id="gallery-title">Fotografické série</h2>
+          <p>
+            Každá galerie je malou cestou — vyberte si podle nálady, světla nebo místa.
+          </p>
+        </div>
+        <div class="justified-grid" data-gallery-navigation></div>
       </section>
     </main>
+
+    <footer class="site-footer">
+      <span>© 2026 Petr Karásek</span>
+      <a href="about.html">O autorovi <span aria-hidden="true">↗</span></a>
+    </footer>
   </body>
 </html>

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Fotografická série Petra Karáska." />
+    <meta name="theme-color" content="#0b0b0a" />
+    <title>Galerie — Petr Karásek</title>
+    <script type="module" src="/src/gallery-page.ts"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="wordmark" href="index.html" aria-label="Petr Karásek — úvodní stránka">
+        <span>Petr Karásek</span>
+        <small>Fotografie</small>
+      </a>
+      <nav class="site-nav" aria-label="Hlavní navigace">
+        <a class="is-active" href="index.html#galerie">Galerie</a>
+        <a href="about.html">O mně</a>
+      </nav>
+    </header>
+
+    <main class="gallery-page" data-gallery-page>
+      <section class="gallery-heading" data-gallery-heading></section>
+      <section
+        class="photo-grid"
+        data-photo-grid
+        aria-label="Fotografie v galerii"
+      ></section>
+    </main>
+
+    <footer class="site-footer">
+      <span>© 2026 Petr Karásek</span>
+      <a href="index.html#galerie">Všechny galerie <span aria-hidden="true">↗</span></a>
+    </footer>
+
+    <div
+      class="lightbox"
+      data-lightbox
+      role="dialog"
+      aria-modal="true"
+      aria-label="Prohlížeč fotografií"
+      aria-hidden="true"
+      hidden
+    >
+      <button class="lightbox__close" type="button" data-lightbox-close>
+        <span>Zavřít</span>
+        <span aria-hidden="true">×</span>
+      </button>
+      <button
+        class="lightbox__navigation lightbox__navigation--previous"
+        type="button"
+        data-lightbox-previous
+        aria-label="Předchozí fotografie"
+      >
+        ←
+      </button>
+      <figure class="lightbox__figure">
+        <img data-lightbox-image src="" alt="" />
+        <figcaption data-lightbox-caption></figcaption>
+      </figure>
+      <button
+        class="lightbox__navigation lightbox__navigation--next"
+        type="button"
+        data-lightbox-next
+        aria-label="Další fotografie"
+      >
+        →
+      </button>
+    </div>
+  </body>
+</html>
