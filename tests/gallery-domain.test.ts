@@ -36,6 +36,7 @@ function completeDocument() {
     coverFilename: 'a.jpg',
     order: 0,
     status: 'published',
+    purgeStaleMetadata: false,
     photos: [
       { filename: 'a.jpg', alt: 'První fotografie', caption: null, order: 0 },
       { filename: 'b.webp', alt: 'Druhá fotografie', caption: 'Popisek', order: 1 },
@@ -52,6 +53,17 @@ describe('gallery document validation', () => {
 
   test.each([
     ['unknown folder', 'missing', completeDocument(), 'Neznámá složka galerie.'],
+    [
+      'missing stale purge choice',
+      'alpha',
+      (() => {
+        const document: Partial<ReturnType<typeof completeDocument>> =
+          completeDocument();
+        delete document.purgeStaleMetadata;
+        return document;
+      })(),
+      'Dokument galerie má neplatný formát.',
+    ],
     [
       'unknown filename',
       'alpha',
@@ -161,6 +173,7 @@ describe('gallery document validation', () => {
         coverFilename: null,
         order: 1,
         status: 'published',
+        purgeStaleMetadata: false,
         photos: [],
       }),
     ).toThrow('Publikovaná galerie musí obsahovat alespoň jednu fotografii.');

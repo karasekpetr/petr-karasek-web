@@ -11,12 +11,20 @@ afterEach(() => {
   for (const database of databases.splice(0)) database.close();
 });
 
-async function migratedDatabase() {
+async function initialDatabase() {
   const database = new DatabaseSync(':memory:');
   databases.push(database);
   database.exec('PRAGMA foreign_keys = ON');
   database.exec(
     await readFile(resolve('migrations/0001_gallery_metadata.sql'), 'utf8'),
+  );
+  return database;
+}
+
+async function migratedDatabase() {
+  const database = await initialDatabase();
+  database.exec(
+    await readFile(resolve('migrations/0002_gallery_configured.sql'), 'utf8'),
   );
   return database;
 }
@@ -148,5 +156,60 @@ describe('initial D1 gallery migration', () => {
     expect(galleryManifest).toHaveLength(2);
     expect(manifestIdentities).toHaveLength(5);
     expect(databaseIdentities).toEqual(manifestIdentities);
+  });
+
+  test('distinguishes order placeholders from genuinely configured galleries', async () => {
+    const database = await migratedDatabase();
+    database
+      .prepare(
+        `INSERT INTO galleries
+          (folder_key, title, introduction, cover_filename, sort_order, status)
+         VALUES (?, '', '', NULL, ?, 'draft')`,
+      )
+      .run('nova-slozka', 2);
+
+    expect(
+      database
+        .prepare(
+          `SELECT folder_key, metadata_configured FROM galleries
+           ORDER BY sort_order`,
+        )
+        .all(),
+    ).toEqual([
+      { folder_key: 'toulky-krajinou', metadata_configured: 1 },
+      { folder_key: 'ticha-setkani', metadata_configured: 1 },
+      { folder_key: 'nova-slozka', metadata_configured: 0 },
+    ]);
+  });
+
+  test('backfills a blank legacy gallery with photo metadata as configured', async () => {
+    const database = await initialDatabase();
+    database
+      .prepare(
+        `INSERT INTO galleries
+          (folder_key, title, introduction, cover_filename, sort_order, status)
+         VALUES (?, '', '', NULL, ?, 'draft')`,
+      )
+      .run('ulozeny-koncept', 2);
+    database
+      .prepare(
+        `INSERT INTO photo_metadata
+          (folder_key, filename, alt_text, caption, sort_order)
+         VALUES (?, ?, '', NULL, 0)`,
+      )
+      .run('ulozeny-koncept', 'foto.jpg');
+
+    database.exec(
+      await readFile(resolve('migrations/0002_gallery_configured.sql'), 'utf8'),
+    );
+
+    expect(
+      database
+        .prepare(
+          `SELECT metadata_configured FROM galleries
+           WHERE folder_key = ?`,
+        )
+        .get('ulozeny-koncept'),
+    ).toEqual({ metadata_configured: 1 });
   });
 });

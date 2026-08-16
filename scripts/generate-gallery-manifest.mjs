@@ -94,14 +94,35 @@ function readJpegDimensions(bytes, filePath) {
     0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf,
   ]);
   let offset = 2;
+  let dimensions;
+  let hasScan = false;
+  let scanBytes = 0;
 
   while (offset < bytes.length) {
+    if (bytes[offset] !== 0xff) {
+      malformedImage('JPEG', filePath, 'expected marker');
+    }
     while (offset < bytes.length && bytes[offset] === 0xff) offset += 1;
-    if (offset >= bytes.length) break;
+    if (offset >= bytes.length) {
+      malformedImage('JPEG', filePath, 'truncated marker');
+    }
 
     const marker = bytes[offset];
     offset += 1;
-    if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7))
+    if (marker === 0x00) malformedImage('JPEG', filePath, 'invalid marker');
+    if (marker === 0xd9) {
+      if (!dimensions) {
+        malformedImage('JPEG', filePath, 'missing start-of-frame marker');
+      }
+      if (!hasScan || scanBytes === 0) {
+        malformedImage('JPEG', filePath, 'missing image scan payload');
+      }
+      if (offset !== bytes.length) {
+        malformedImage('JPEG', filePath, 'data after EOI marker');
+      }
+      return dimensions;
+    }
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7))
       continue;
     if (offset + 2 > bytes.length) {
       malformedImage('JPEG', filePath, 'truncated marker segment');
@@ -118,12 +139,44 @@ function readJpegDimensions(bytes, filePath) {
       const width = bytes.readUInt16BE(offset + 5);
       if (width === 0 || height === 0)
         malformedImage('JPEG', filePath, 'zero dimensions');
-      return { width, height };
+      dimensions = { width, height };
     }
     offset += length;
+
+    if (marker === 0xda) {
+      hasScan = true;
+      while (offset < bytes.length) {
+        if (bytes[offset] !== 0xff) {
+          scanBytes += 1;
+          offset += 1;
+          continue;
+        }
+
+        const markerOffset = offset;
+        while (offset < bytes.length && bytes[offset] === 0xff) offset += 1;
+        if (offset >= bytes.length) {
+          malformedImage('JPEG', filePath, 'truncated image scan');
+        }
+        const scanMarker = bytes[offset];
+        if (scanMarker === 0x00) {
+          scanBytes += 1;
+          offset += 1;
+          continue;
+        }
+        if (scanMarker >= 0xd0 && scanMarker <= 0xd7) {
+          offset += 1;
+          continue;
+        }
+        offset = markerOffset;
+        break;
+      }
+      if (offset >= bytes.length) {
+        malformedImage('JPEG', filePath, 'missing EOI marker');
+      }
+    }
   }
 
-  malformedImage('JPEG', filePath, 'missing start-of-frame marker');
+  malformedImage('JPEG', filePath, 'missing EOI marker');
 }
 
 function readWebpDimensions(bytes, filePath) {
@@ -163,10 +216,22 @@ function readWebpDimensions(bytes, filePath) {
       ) {
         malformedImage('WebP', filePath, 'invalid VP8 frame header');
       }
+      const frameTag = bytes.readUIntLE(payloadOffset, 3);
+      const firstPartitionLength = frameTag >>> 5;
+      if (
+        (frameTag & 1) !== 0 ||
+        firstPartitionLength === 0 ||
+        chunkLength < 10 + firstPartitionLength
+      ) {
+        malformedImage('WebP', filePath, 'incomplete VP8 frame payload');
+      }
       imageDimensions = {
         width: bytes.readUInt16LE(payloadOffset + 6) & 0x3fff,
         height: bytes.readUInt16LE(payloadOffset + 8) & 0x3fff,
       };
+      if (imageDimensions.width === 0 || imageDimensions.height === 0) {
+        malformedImage('WebP', filePath, 'zero dimensions');
+      }
     } else if (chunkType === 'VP8L') {
       if (chunkLength < 5 || bytes[payloadOffset] !== 0x2f) {
         malformedImage('WebP', filePath, 'invalid VP8L frame header');
@@ -185,6 +250,10 @@ function readWebpDimensions(bytes, filePath) {
       malformedImage('WebP', filePath, 'truncated chunk padding');
     }
     offset = nextOffset;
+  }
+
+  if (offset !== bytes.length) {
+    malformedImage('WebP', filePath, 'truncated chunk header');
   }
 
   if (!imageDimensions) {

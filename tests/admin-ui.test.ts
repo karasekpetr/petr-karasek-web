@@ -123,6 +123,26 @@ function api(options: { saveStatus?: number } = {}) {
   return { calls, request };
 }
 
+function catalogWithStalePhoto(): AdminGallery[] {
+  const staleCatalog = structuredClone(catalog);
+  staleCatalog[0].warnings.push(
+    'Soubor „stary.jpg“ chybí ve složce galerie „toulky-krajinou“.',
+  );
+  staleCatalog[0].photos.push({
+    id: 'stary.jpg',
+    filename: 'stary.jpg',
+    url: null,
+    width: null,
+    height: null,
+    mimeType: null,
+    alt: 'Původní alternativní text',
+    caption: 'Původní popisek',
+    order: 3,
+    missing: true,
+  });
+  return staleCatalog;
+}
+
 function form(folderKey: string): HTMLFormElement {
   const result = document.querySelector<HTMLFormElement>(
     `[data-gallery-form][data-folder-key="${folderKey}"]`,
@@ -241,6 +261,7 @@ describe('administrace galerií', () => {
       coverFilename: 'img5.jpg',
       order: 0,
       status: 'published',
+      purgeStaleMetadata: false,
       photos: [
         {
           filename: 'img5.jpg',
@@ -260,6 +281,92 @@ describe('administrace galerií', () => {
     expect(document.querySelector('[data-admin-status]')?.textContent).toContain(
       'byla uložena',
     );
+  });
+
+  test('běžné uložení viditelně nabízí, ale nemaže zastaralá metadata', async () => {
+    const { createAdminApp } = await import('../src/admin');
+    adminMarkup();
+    const calls: RecordedRequest[] = [];
+    const request = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      if (String(input) === '/api/admin/catalog') {
+        return Response.json({ galleries: catalogWithStalePhoto() });
+      }
+      return Response.json({ ok: true });
+    });
+    const confirmAction = vi.fn(() => true);
+    const app = createAdminApp(document, request, confirmAction);
+    await app.load();
+
+    const galleryForm = form('toulky-krajinou');
+    const purge = galleryForm.querySelector<HTMLInputElement>(
+      '[name="purgeStaleMetadata"]',
+    );
+    expect(purge).toBeTruthy();
+    expect(purge?.checked).toBe(false);
+    expect(galleryForm.textContent).toContain('Trvale odstranit zastaralá metadata');
+
+    galleryForm.querySelector<HTMLButtonElement>('[type="submit"]')!.click();
+    await app.whenIdle();
+
+    const save = calls.find((call) => call.init?.method === 'PUT');
+    expect(JSON.parse(String(save?.init?.body)).purgeStaleMetadata).toBe(false);
+    expect(confirmAction).not.toHaveBeenCalled();
+  });
+
+  test('zrušené potvrzení zastaralá metadata serveru neodešle', async () => {
+    const { createAdminApp } = await import('../src/admin');
+    adminMarkup();
+    const calls: RecordedRequest[] = [];
+    const request = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      if (String(input) === '/api/admin/catalog') {
+        return Response.json({ galleries: catalogWithStalePhoto() });
+      }
+      return Response.json({ ok: true });
+    });
+    const confirmAction = vi.fn(() => false);
+    const app = createAdminApp(document, request, confirmAction);
+    await app.load();
+    const galleryForm = form('toulky-krajinou');
+    galleryForm.querySelector<HTMLInputElement>(
+      '[name="purgeStaleMetadata"]',
+    )!.checked = true;
+
+    galleryForm.querySelector<HTMLButtonElement>('[type="submit"]')!.click();
+    await app.whenIdle();
+
+    expect(confirmAction).toHaveBeenCalledWith(
+      expect.stringContaining('trvale odstranit zastaralá metadata'),
+    );
+    expect(calls.filter((call) => call.init?.method === 'PUT')).toHaveLength(0);
+  });
+
+  test('potvrzené odstranění odešle explicitní příznak serveru', async () => {
+    const { createAdminApp } = await import('../src/admin');
+    adminMarkup();
+    const calls: RecordedRequest[] = [];
+    const request = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      if (String(input) === '/api/admin/catalog') {
+        return Response.json({ galleries: catalogWithStalePhoto() });
+      }
+      return Response.json({ ok: true });
+    });
+    const confirmAction = vi.fn(() => true);
+    const app = createAdminApp(document, request, confirmAction);
+    await app.load();
+    const galleryForm = form('toulky-krajinou');
+    galleryForm.querySelector<HTMLInputElement>(
+      '[name="purgeStaleMetadata"]',
+    )!.checked = true;
+
+    galleryForm.querySelector<HTMLButtonElement>('[type="submit"]')!.click();
+    await app.whenIdle();
+
+    const save = calls.find((call) => call.init?.method === 'PUT');
+    expect(confirmAction).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(save?.init?.body)).purgeStaleMetadata).toBe(true);
   });
 
   test('přesun fotografie zachová rozepsané změny v ostatních galeriích', async () => {

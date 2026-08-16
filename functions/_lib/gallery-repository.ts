@@ -15,6 +15,7 @@ interface GalleryRow {
   cover_filename: string | null;
   sort_order: number;
   status: GalleryStatus;
+  metadata_configured: number;
 }
 
 interface PhotoMetadataRow {
@@ -71,7 +72,8 @@ export interface AdminGallery {
 }
 
 const GALLERY_COLUMNS = `
-  folder_key, title, introduction, cover_filename, sort_order, status
+  folder_key, title, introduction, cover_filename, sort_order, status,
+  metadata_configured
 `;
 const PHOTO_COLUMNS = `
   folder_key, filename, alt_text, caption, sort_order
@@ -151,6 +153,8 @@ export class GalleryRepository {
           : (photos.find((photo) => photo.filename === galleryRow.cover_filename) ??
             null);
 
+      if (cover === null) return [];
+
       return [
         {
           folderKey: galleryRow.folder_key,
@@ -193,6 +197,7 @@ export class GalleryRepository {
     return folderKeys.map((folderKey, fallbackOrder) => {
       const folder = manifestByFolder.get(folderKey);
       const row = galleryByFolder.get(folderKey);
+      const configured = row?.metadata_configured === 1;
       const metadata = photoRows
         .filter((photo) => photo.folder_key === folderKey)
         .sort(byOrderThenName((photo) => photo.filename));
@@ -249,7 +254,7 @@ export class GalleryRepository {
           `Náhledový soubor „${row.cover_filename}“ není ve složce galerie „${folderKey}“.`,
         );
       }
-      if (!row) {
+      if (!configured) {
         warnings.push(`Složka galerie „${folderKey}“ nemá nastavená metadata.`);
       }
 
@@ -260,7 +265,7 @@ export class GalleryRepository {
         coverFilename: row?.cover_filename ?? null,
         order: row?.sort_order ?? galleryRows.length + fallbackOrder,
         status: row?.status ?? 'draft',
-        configured: Boolean(row),
+        configured,
         folderMissing: !folder,
         photos: [...detectedPhotos, ...stalePhotos].sort(
           (left, right) =>
@@ -277,14 +282,16 @@ export class GalleryRepository {
       this.database
         .prepare(
           `INSERT INTO galleries (
-            folder_key, title, introduction, cover_filename, sort_order, status
-          ) VALUES (?, ?, ?, ?, ?, ?)
+            folder_key, title, introduction, cover_filename, sort_order, status,
+            metadata_configured
+          ) VALUES (?, ?, ?, ?, ?, ?, 1)
           ON CONFLICT(folder_key) DO UPDATE SET
             title = excluded.title,
             introduction = excluded.introduction,
             cover_filename = excluded.cover_filename,
             sort_order = excluded.sort_order,
-            status = excluded.status`,
+            status = excluded.status,
+            metadata_configured = 1`,
         )
         .bind(
           folderKey,
@@ -294,15 +301,23 @@ export class GalleryRepository {
           document.order,
           document.status,
         ),
-      this.database
-        .prepare('DELETE FROM photo_metadata WHERE folder_key = ?')
-        .bind(folderKey),
+      ...(document.purgeStaleMetadata
+        ? [
+            this.database
+              .prepare('DELETE FROM photo_metadata WHERE folder_key = ?')
+              .bind(folderKey),
+          ]
+        : []),
       ...document.photos.map((photo) =>
         this.database
           .prepare(
             `INSERT INTO photo_metadata (
               folder_key, filename, alt_text, caption, sort_order
-            ) VALUES (?, ?, ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(folder_key, filename) DO UPDATE SET
+              alt_text = excluded.alt_text,
+              caption = excluded.caption,
+              sort_order = excluded.sort_order`,
           )
           .bind(folderKey, photo.filename, photo.alt, photo.caption, photo.order),
       ),
@@ -318,8 +333,9 @@ export class GalleryRepository {
       this.database
         .prepare(
           `INSERT INTO galleries (
-            folder_key, title, introduction, cover_filename, sort_order, status
-          ) VALUES (?, '', '', NULL, ?, 'draft')
+            folder_key, title, introduction, cover_filename, sort_order, status,
+            metadata_configured
+          ) VALUES (?, '', '', NULL, ?, 'draft', 0)
           ON CONFLICT(folder_key) DO UPDATE SET sort_order = excluded.sort_order`,
         )
         .bind(folderKey, order),

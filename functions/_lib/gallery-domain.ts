@@ -26,6 +26,7 @@ export interface GalleryDocument {
   coverFilename: string | null;
   order: number;
   status: GalleryStatus;
+  purgeStaleMetadata: boolean;
   photos: GalleryPhotoDocument[];
 }
 
@@ -73,11 +74,13 @@ export function validateGalleryDocument(
       'coverFilename',
       'order',
       'status',
+      'purgeStaleMetadata',
       'photos',
     ]) ||
     typeof body.title !== 'string' ||
     typeof body.introduction !== 'string' ||
     (body.coverFilename !== null && typeof body.coverFilename !== 'string') ||
+    typeof body.purgeStaleMetadata !== 'boolean' ||
     !Array.isArray(body.photos)
   ) {
     fail('Dokument galerie má neplatný formát.');
@@ -156,6 +159,7 @@ export function validateGalleryDocument(
     coverFilename: body.coverFilename,
     order: body.order,
     status: body.status,
+    purgeStaleMetadata: body.purgeStaleMetadata,
     photos,
   };
 }

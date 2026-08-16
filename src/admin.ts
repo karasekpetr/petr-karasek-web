@@ -18,6 +18,7 @@ interface GalleryDocument {
   coverFilename: string | null;
   order: number;
   status: GalleryStatus;
+  purgeStaleMetadata: boolean;
   photos: Array<{
     filename: string;
     alt: string;
@@ -91,7 +92,7 @@ class AdminAppController implements AdminApp {
   constructor(
     private readonly root: Document,
     private readonly request: RequestFunction,
-    private readonly confirmArchive: ConfirmFunction,
+    private readonly confirmAction: ConfirmFunction,
   ) {}
 
   async load(): Promise<void> {
@@ -107,6 +108,7 @@ class AdminAppController implements AdminApp {
         .map((gallery, order) => ({
           ...gallery,
           order,
+          purgeStaleMetadata: false,
           photos: [...gallery.photos].sort(
             (left, right) =>
               left.order - right.order || left.filename.localeCompare(right.filename),
@@ -235,7 +237,7 @@ class AdminAppController implements AdminApp {
       if (
         next === 'archived' &&
         gallery.status !== 'archived' &&
-        !this.confirmArchive(
+        !this.confirmAction(
           `Opravdu chcete archivovat galerii „${gallery.title || gallery.folderKey}“?`,
         )
       ) {
@@ -250,6 +252,8 @@ class AdminAppController implements AdminApp {
       labeledControl(this.root, 'Stav galerie', status),
     );
     form.append(details, this.renderCover(gallery), this.renderPhotos(gallery));
+    const stalePurge = this.renderStalePurge(gallery);
+    if (stalePurge) form.append(stalePurge);
 
     const save = this.root.createElement('button');
     save.className = 'admin-save';
@@ -261,6 +265,20 @@ class AdminAppController implements AdminApp {
       event.preventDefault();
       if (this.busy) return;
       this.syncAllForms();
+      if (
+        gallery.purgeStaleMetadata &&
+        !this.confirmAction(
+          `Opravdu chcete trvale odstranit zastaralá metadata chybějících souborů v galerii „${gallery.title || gallery.folderKey}“?`,
+        )
+      ) {
+        gallery.purgeStaleMetadata = false;
+        const purge = form.querySelector<HTMLInputElement>(
+          '[name="purgeStaleMetadata"]',
+        );
+        if (purge) purge.checked = false;
+        this.setMessage('Odstranění zastaralých metadat bylo zrušeno.', 'status');
+        return;
+      }
       this.busy = true;
       this.render();
       this.pendingAction = this.persistGallery(gallery);
@@ -369,9 +387,26 @@ class AdminAppController implements AdminApp {
     filename.textContent = photo.filename;
     const warning = this.root.createElement('p');
     warning.textContent =
-      'Soubor chybí; tato zastaralá metadata se při uložení nepoužijí.';
+      'Soubor chybí; běžné uložení tato zastaralá metadata zachová.';
     item.append(filename, warning);
     return item;
+  }
+
+  private renderStalePurge(gallery: AdminGallery): HTMLElement | null {
+    if (!gallery.photos.some((photo) => photo.missing)) return null;
+    const container = this.root.createElement('div');
+    container.className = 'admin-stale-purge';
+    const label = this.root.createElement('label');
+    const checkbox = this.root.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.name = 'purgeStaleMetadata';
+    checkbox.checked = gallery.purgeStaleMetadata === true;
+    const text = this.root.createElement('span');
+    text.textContent =
+      'Trvale odstranit zastaralá metadata chybějících souborů při tomto uložení';
+    label.append(checkbox, text);
+    container.append(label);
+    return container;
   }
 
   private moveButton(
@@ -401,6 +436,9 @@ class AdminAppController implements AdminApp {
     gallery.coverFilename =
       form.querySelector<HTMLInputElement>('[name="coverFilename"]:checked')?.value ??
       null;
+    gallery.purgeStaleMetadata =
+      form.querySelector<HTMLInputElement>('[name="purgeStaleMetadata"]')?.checked ??
+      false;
     gallery.photos.forEach((photo) => {
       if (photo.missing) return;
       const escaped = CSS.escape(photo.filename);
@@ -539,6 +577,7 @@ class AdminAppController implements AdminApp {
       coverFilename: gallery.coverFilename,
       order: gallery.order,
       status: gallery.status,
+      purgeStaleMetadata: gallery.purgeStaleMetadata === true,
       photos: photos.map((photo, order) => ({
         filename: photo.filename,
         alt: photo.alt,

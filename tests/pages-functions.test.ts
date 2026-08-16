@@ -16,6 +16,7 @@ const galleries = [
     cover_filename: 'img1.jpeg',
     sort_order: 0,
     status: 'published',
+    metadata_configured: 1,
   },
   {
     folder_key: 'ticha-setkani',
@@ -24,6 +25,7 @@ const galleries = [
     cover_filename: null,
     sort_order: 1,
     status: 'draft',
+    metadata_configured: 1,
   },
 ];
 
@@ -273,6 +275,7 @@ describe('admin gallery Pages Functions', () => {
       coverFilename: 'img1.jpeg',
       order: 0,
       status: 'published',
+      purgeStaleMetadata: false,
       photos: [
         { filename: 'img1.jpeg', alt: 'Lesní cesta', caption: null, order: 0 },
         { filename: 'img5.jpg', alt: 'Horské jezero', caption: null, order: 1 },
@@ -291,7 +294,12 @@ describe('admin gallery Pages Functions', () => {
     expect(response.status).toBe(200);
     await expect(json(response)).resolves.toEqual({ gallery: document });
     expect(database.batches).toHaveLength(1);
-    expect(database.batches[0]).toHaveLength(5);
+    expect(database.batches[0]).toHaveLength(4);
+    expect(
+      database.statements.some((statement) =>
+        statement.query.includes('DELETE FROM photo_metadata'),
+      ),
+    ).toBe(false);
   });
 
   test('PUT /api/admin/galleries/order updates the exact manifest set atomically', async () => {

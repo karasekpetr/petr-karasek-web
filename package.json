@@ -5,17 +5,16 @@
   "type": "module",
   "scripts": {
     "generate:gallery-manifest": "node scripts/generate-gallery-manifest.mjs",
-    "predev": "npm run generate:gallery-manifest",
     "pretest": "npm run generate:gallery-manifest",
     "prebuild": "npm run generate:gallery-manifest",
-    "dev": "vite",
+    "dev": "npm run build && wrangler pages dev dist --d1 DB=00000000-0000-0000-0000-000000000000 --compatibility-date 2026-08-16",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "lint": "eslint . && prettier --check .",
-    "pages:dev": "wrangler pages dev dist",
+    "pages:dev": "npm run dev",
     "pages:functions:build": "wrangler pages functions build --outdir .wrangler/functions-build",
-    "d1:migrate:local": "wrangler d1 migrations apply petr-karasek-gallery --local",
-    "d1:migrate:remote": "wrangler d1 migrations apply petr-karasek-gallery --remote"
+    "d1:migrate:local": "wrangler d1 migrations apply DB --local --config wrangler.example.jsonc",
+    "d1:migrate:remote": "wrangler d1 migrations apply DB --remote --config wrangler.jsonc"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

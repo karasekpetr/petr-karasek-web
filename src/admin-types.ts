@@ -20,6 +20,7 @@ export interface AdminGallery {
   coverFilename: string | null;
   order: number;
   status: GalleryStatus;
+  purgeStaleMetadata?: boolean;
   configured: boolean;
   folderMissing: boolean;
   photos: AdminPhoto[];

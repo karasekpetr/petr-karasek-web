@@ -38,7 +38,15 @@ const manifest = [
   { folder: 'empty', photos: [] },
 ] as const;
 
-const galleryRows = [
+const galleryRows: Array<{
+  folder_key: string;
+  title: string;
+  introduction: string;
+  cover_filename: string | null;
+  sort_order: number;
+  status: string;
+  metadata_configured: number;
+}> = [
   {
     folder_key: 'alpha',
     title: 'Alfa',
@@ -46,6 +54,7 @@ const galleryRows = [
     cover_filename: 'missing.jpg',
     sort_order: 1,
     status: 'published',
+    metadata_configured: 1,
   },
   {
     folder_key: 'beta',
@@ -54,6 +63,7 @@ const galleryRows = [
     cover_filename: 'c.png',
     sort_order: 0,
     status: 'draft',
+    metadata_configured: 1,
   },
   {
     folder_key: 'gone',
@@ -62,6 +72,7 @@ const galleryRows = [
     cover_filename: 'ghost.jpg',
     sort_order: 2,
     status: 'archived',
+    metadata_configured: 1,
   },
 ];
 
@@ -185,8 +196,14 @@ class StatefulOrderingDatabase extends FakeDatabase {
 }
 
 describe('GalleryRepository reads', () => {
-  test('returns only published configured galleries with ordered manifest-backed photos', async () => {
-    const database = new FakeDatabase();
+  test('returns only published configured galleries with valid covers and ordered manifest-backed photos', async () => {
+    const database = new FakeDatabase(
+      galleryRows.map((gallery) =>
+        gallery.folder_key === 'alpha'
+          ? { ...gallery, cover_filename: 'a.jpg' }
+          : gallery,
+      ),
+    );
     const repository = new GalleryRepository(database, manifest);
 
     await expect(repository.getPublicGalleries()).resolves.toEqual([
@@ -194,7 +211,15 @@ describe('GalleryRepository reads', () => {
         folderKey: 'alpha',
         title: 'Alfa',
         introduction: 'První galerie',
-        cover: null,
+        cover: {
+          id: 'a.jpg',
+          filename: 'a.jpg',
+          url: '/galleries/alpha/a.jpg',
+          width: 100,
+          height: 80,
+          mimeType: 'image/jpeg',
+          alt: 'Áčko',
+        },
         photos: [
           {
             id: 'b.webp',
@@ -226,6 +251,13 @@ describe('GalleryRepository reads', () => {
     ).toBe(true);
   });
 
+  test('filters a published gallery whose configured cover file is missing', async () => {
+    const repository = new GalleryRepository(new FakeDatabase(), manifest);
+
+    await expect(repository.getPublicGalleries()).resolves.toEqual([]);
+    await expect(repository.getPublicGallery('alpha')).resolves.toBeNull();
+  });
+
   test('returns no public detail for unknown, draft, archived, or missing static folders', async () => {
     const archivedManifest = [
       ...manifest,
@@ -253,6 +285,7 @@ describe('GalleryRepository reads', () => {
             cover_filename: 'archive.jpg',
             sort_order: 3,
             status: 'archived',
+            metadata_configured: 1,
           },
         ],
         [
@@ -302,6 +335,31 @@ describe('GalleryRepository reads', () => {
       catalog.find((gallery) => gallery.folderKey === 'gone')?.photos[0],
     ).toMatchObject({ filename: 'ghost.jpg', missing: true, alt: 'Pryč' });
   });
+
+  test('keeps a blank order placeholder visibly unconfigured', async () => {
+    const database = new FakeDatabase([
+      ...galleryRows,
+      {
+        folder_key: 'empty',
+        title: '',
+        introduction: '',
+        cover_filename: null,
+        sort_order: 3,
+        status: 'draft',
+        metadata_configured: 0,
+      },
+    ]);
+    const repository = new GalleryRepository(database, manifest);
+
+    const gallery = (await repository.getAdminCatalog()).find(
+      (candidate) => candidate.folderKey === 'empty',
+    );
+
+    expect(gallery).toMatchObject({ configured: false });
+    expect(gallery?.warnings).toContain(
+      'Složka galerie „empty“ nemá nastavená metadata.',
+    );
+  });
 });
 
 describe('GalleryRepository writes', () => {
@@ -314,6 +372,7 @@ describe('GalleryRepository writes', () => {
       coverFilename: 'a.jpg',
       order: 3,
       status: 'published',
+      purgeStaleMetadata: false,
       photos: [
         { filename: 'a.jpg', alt: 'A', caption: null, order: 1 },
         { filename: 'b.webp', alt: 'B', caption: 'Popisek', order: 0 },
@@ -323,16 +382,48 @@ describe('GalleryRepository writes', () => {
     await repository.updateGallery('alpha', body);
 
     expect(database.batches).toHaveLength(1);
-    expect(database.batches[0]).toHaveLength(4);
+    expect(database.batches[0]).toHaveLength(3);
     expect(database.individualRuns).toBe(0);
     expect(database.prepared.map((statement) => statement.bound)).toEqual([
       ['alpha', 'Alfa', 'Nový úvod', 'a.jpg', 3, 'published'],
-      ['alpha'],
       ['alpha', 'a.jpg', 'A', null, 1],
       ['alpha', 'b.webp', 'B', 'Popisek', 0],
     ]);
     expect(database.prepared[0].query).toContain('ON CONFLICT(folder_key) DO UPDATE');
+    expect(
+      database.prepared.some((statement) =>
+        statement.query.includes('DELETE FROM photo_metadata'),
+      ),
+    ).toBe(false);
+    expect(
+      database.prepared
+        .slice(1)
+        .every((statement) =>
+          statement.query.includes('ON CONFLICT(folder_key, filename) DO UPDATE'),
+        ),
+    ).toBe(true);
+  });
+
+  test('purges stale photo rows only after explicit confirmation', async () => {
+    const database = new FakeDatabase();
+    const repository = new GalleryRepository(database, manifest);
+
+    await repository.updateGallery('alpha', {
+      title: 'Alfa',
+      introduction: 'Nový úvod',
+      coverFilename: 'a.jpg',
+      order: 3,
+      status: 'published',
+      purgeStaleMetadata: true,
+      photos: [
+        { filename: 'a.jpg', alt: 'A', caption: null, order: 1 },
+        { filename: 'b.webp', alt: 'B', caption: 'Popisek', order: 0 },
+      ],
+    });
+
+    expect(database.batches[0]).toHaveLength(4);
     expect(database.prepared[1].query).toContain('DELETE FROM photo_metadata');
+    expect(database.prepared[1].bound).toEqual(['alpha']);
   });
 
   test('updates every detected gallery order through one prepared batch', async () => {

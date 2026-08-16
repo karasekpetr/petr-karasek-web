@@ -153,6 +153,21 @@ describe('gallery manifest generator', () => {
     );
   });
 
+  test('fails when a JPEG is truncated after its dimensions but before scan completion and EOI', async () => {
+    const { galleriesDirectory, outputFile } = await createFixture();
+    const source = await readFile(
+      join(repositoryRoot, 'public', 'galleries', 'toulky-krajinou', 'img1.jpeg'),
+    );
+    await writeFile(
+      join(galleriesDirectory, 'z-photos', 'truncated.jpeg'),
+      source.subarray(0, source.length - 2),
+    );
+
+    expect(() => generateManifest(galleriesDirectory, outputFile)).toThrow(
+      /Malformed JPEG image: z-photos\/truncated\.jpeg/,
+    );
+  });
+
   test('fails when a WebP RIFF container is truncated after a VP8X chunk', async () => {
     const { galleriesDirectory, outputFile } = await createFixture();
     await writeFile(
@@ -182,6 +197,38 @@ describe('gallery manifest generator', () => {
 
     expect(() => generateManifest(galleriesDirectory, outputFile)).toThrow(
       /Malformed WebP image: z-photos\/vp8x-only\.webp/,
+    );
+  });
+
+  test('fails when a lossy WebP declares zero dimensions', async () => {
+    const { galleriesDirectory, outputFile } = await createFixture();
+    await writeFile(
+      join(galleriesDirectory, 'z-photos', 'zero.webp'),
+      Buffer.from([
+        0x52, 0x49, 0x46, 0x46, 0x18, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56,
+        0x50, 0x38, 0x20, 0x0b, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x9d, 0x01, 0x2a,
+        0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+      ]),
+    );
+
+    expect(() => generateManifest(galleriesDirectory, outputFile)).toThrow(
+      /Malformed WebP image: z-photos\/zero\.webp/,
+    );
+  });
+
+  test('fails when a lossy WebP frame payload is shorter than its declared partition', async () => {
+    const { galleriesDirectory, outputFile } = await createFixture();
+    await writeFile(
+      join(galleriesDirectory, 'z-photos', 'incomplete.webp'),
+      Buffer.from([
+        0x52, 0x49, 0x46, 0x46, 0x16, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56,
+        0x50, 0x38, 0x20, 0x0a, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x9d, 0x01, 0x2a,
+        0x01, 0x00, 0x01, 0x00,
+      ]),
+    );
+
+    expect(() => generateManifest(galleriesDirectory, outputFile)).toThrow(
+      /Malformed WebP image: z-photos\/incomplete\.webp/,
     );
   });
 
