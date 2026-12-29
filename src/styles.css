@@ -141,10 +141,12 @@ img {
 .home-hero {
   position: relative;
   display: flex;
-  min-height: min(78vh, 52rem);
+  min-height: 100svh;
   align-items: flex-end;
   justify-content: space-between;
-  padding: clamp(9rem, 19vh, 13rem) clamp(1.25rem, 4vw, 4.5rem) clamp(4rem, 8vw, 7.5rem);
+  gap: 2rem;
+  padding: clamp(6.5rem, 14svh, 13rem) clamp(1.25rem, 4vw, 4.5rem)
+    clamp(2rem, 7svh, 5rem);
   overflow: hidden;
 }
 
@@ -183,7 +185,7 @@ img {
       rgb(0 0 0 / 55%) 46%,
       #000 68%
     ),
-    linear-gradient(to top, transparent 8%, #000 48%);
+    linear-gradient(to top, rgb(0 0 0 / 45%), #000 34%);
   mask-composite: intersect;
 }
 
@@ -191,7 +193,6 @@ img {
   display: none;
 }
 
-.home-hero--photo .discover-link,
 .site-header--home:has(+ main .home-hero--photo) :is(small, .site-nav) {
   color: var(--text);
 }
@@ -237,7 +238,7 @@ img {
 
 .home-hero h1 {
   max-width: 10ch;
-  font-size: clamp(4.5rem, 10vw, 10rem);
+  font-size: clamp(3.5rem, min(10vw, 17svh), 10rem);
   line-height: 0.94;
 }
 
@@ -256,25 +257,63 @@ img {
   line-height: 1.55;
 }
 
+/* Plné světlé tlačítko je čitelné na jakékoli fotografii. */
 .discover-link {
   display: flex;
-  width: 9rem;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
-  padding: 1rem 0;
-  border-bottom: 1px solid var(--line);
-  color: #c8c6be;
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  gap: 1.75rem;
+  padding: 0.55rem 0.55rem 0.55rem 2.1rem;
+  border-radius: 999px;
+  color: #0b0b0a;
+  background: #f2f0e9;
+  box-shadow: 0 1rem 3rem rgb(0 0 0 / 35%);
+  transition:
+    background 250ms ease,
+    transform 250ms ease;
 }
 
-.discover-link span {
-  font-size: 1rem;
+.discover-link__label {
+  font-family: var(--serif);
+  font-size: clamp(1.3rem, 1.6vw, 1.65rem);
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.discover-link__arrow {
+  display: grid;
+  width: clamp(3.4rem, 4.2vw, 4.25rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: #f2f0e9;
+  background: #0b0b0a;
+  place-items: center;
+}
+
+.discover-link__arrow svg {
+  width: 42%;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.discover-link:hover,
+.discover-link:focus-visible {
+  background: #fff;
+  transform: translateY(-2px);
+}
+
+.discover-link:hover .discover-link__arrow svg,
+.discover-link:focus-visible .discover-link__arrow svg {
+  animation: arrow-down 900ms ease infinite;
 }
 
 .gallery-section {
+  /* S patičkou aspoň na celou obrazovku, jinak by při pár galeriích nešlo odrolovat až sem. */
+  min-height: calc(100svh - 5.5rem);
   padding: clamp(5.5rem, 10vw, 9rem) clamp(0.75rem, 2vw, 1.5rem) 1.5rem;
   border-top: 1px solid var(--line);
   background: #0e0e0c;
@@ -720,6 +759,12 @@ img {
   }
 }
 
+@keyframes arrow-down {
+  50% {
+    transform: translateY(0.3rem);
+  }
+}
+
 @keyframes lightbox-in {
   from {
     opacity: 0;
@@ -728,18 +773,23 @@ img {
 
 @media (max-width: 50rem) {
   .home-hero {
-    display: block;
-    min-height: 42rem;
+    --title-size: clamp(3.5rem, min(16vw, 11svh), 7.5rem);
+    /* Co zbude nad textem a tlačítkem; nadpis má tři řádky. */
+    --free-height: calc(100svh - 17.5rem - 2.82 * var(--title-size));
+
+    align-items: stretch;
+    justify-content: flex-end;
+    flex-direction: column;
   }
 
   /* Na úzkém displeji je fotografie nahoře a text pod ní. */
   .home-hero.home-hero--photo {
-    padding-top: min(21rem, 78vw);
+    padding-top: clamp(8rem, var(--free-height), min(21rem, 78vw));
   }
 
   .home-hero__photo {
     width: 100%;
-    height: min(25rem, 94vw);
+    height: max(12rem, var(--free-height) + 3.5rem);
     mask-image: linear-gradient(
       to bottom,
       #000 38%,
@@ -752,16 +802,12 @@ img {
 
   .home-hero h1 {
     max-width: 100%;
-    font-size: clamp(3.7rem, 16vw, 7.5rem);
+    font-size: var(--title-size);
   }
 
   .home-hero__lead {
     max-width: 27rem;
     margin-left: 0;
-  }
-
-  .discover-link {
-    margin-top: 4rem;
   }
 
   .section-heading {
@@ -803,11 +849,6 @@ img {
   .site-nav {
     gap: 1.25rem;
     font-size: 0.66rem;
-  }
-
-  .home-hero {
-    min-height: 40rem;
-    padding-top: 9rem;
   }
 
   .home-hero::before {
