@@ -5,6 +5,7 @@ import {
   type PublicGallery,
   type PublicPhoto,
 } from './gallery-types';
+import { mountIntroScroll } from './intro-scroll';
 import { mountJustifiedGrid } from './justified-grid';
 import './styles.css';
 
@@ -117,6 +118,8 @@ export async function loadHomePage(
 }
 
 async function startHomePage(): Promise<void> {
+  const galleries = document.querySelector<HTMLElement>('#galerie');
+  if (galleries) mountIntroScroll(window, galleries);
   const catalog = await loadHomePage(document);
   if (!catalog) return;
   renderHeroPhoto(document, catalog.hero);

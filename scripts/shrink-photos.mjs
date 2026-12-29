@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import sharp from 'sharp';
 
-import { FULL_SIZE, THUMB_SIZE } from '../src/admin-images.ts';
+import { FULL_SIZE, THUMB_SIZE } from '../src/photo-sizes.ts';
 
 const [environment, repository, output] = process.argv.slice(2);
 const folders = { devel: 'devel/', ostry: '' };
