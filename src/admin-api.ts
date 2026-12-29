@@ -92,6 +92,10 @@ export class AdminApi {
     await this.send('PUT', 'admin/hero', { photoId });
   }
 
+  async saveTexts(texts: Record<string, string>): Promise<void> {
+    await this.send('PUT', 'admin/texts', { texts });
+  }
+
   async deleteGallery(folderKey: string): Promise<void> {
     await this.send('DELETE', this.galleryPath(folderKey));
   }

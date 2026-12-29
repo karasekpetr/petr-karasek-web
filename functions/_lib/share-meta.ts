@@ -1,5 +1,7 @@
 import type { GalleryRepository, PublicGallery } from './gallery-repository';
+import { escapeHtml } from './html';
 import { type PagesFunctionContext, repositoryFor } from './pages';
+import { fillTexts, type SiteTexts } from './site-texts';
 
 export interface ShareMeta {
   title: string;
@@ -9,12 +11,11 @@ export interface ShareMeta {
   preload?: boolean;
 }
 
-const escapeHtml = (text: string) =>
-  text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+export interface PageContent {
+  share?: ShareMeta | null;
+  /** Texty změněné v administraci. */
+  texts?: SiteTexts;
+}
 
 export function galleryShareMeta(gallery: PublicGallery): ShareMeta {
   return {
@@ -48,12 +49,13 @@ export function addShareMeta(html: string, meta: ShareMeta, address: string): st
 }
 
 /**
- * Doplní do stránky náhled pro sdílení. Sociální sítě nespouštějí JavaScript, musí ho
- * proto dostat už ze serveru. Bez databáze se vrátí stránka tak, jak je.
+ * Doplní do stránky upravené texty a náhled pro sdílení. Sociální sítě nespouštějí
+ * JavaScript a texty nesmí při načtení probliknout, obojí proto přijde už ze serveru.
+ * Bez databáze se vrátí stránka tak, jak je.
  */
-export async function pageWithShareMeta(
+export async function servePage(
   context: PagesFunctionContext,
-  describe: (repository: GalleryRepository, url: URL) => Promise<ShareMeta | null>,
+  describe: (repository: GalleryRepository, url: URL) => Promise<PageContent | null>,
 ): Promise<Response> {
   const url = new URL(context.request.url);
   const load = async () => {
@@ -65,12 +67,14 @@ export async function pageWithShareMeta(
     }
   };
   // Bez podmíněných hlaviček: 304 by patřila stránce bez doplněných údajů.
-  const [page, meta] = await Promise.all([
+  const [page, content] = await Promise.all([
     context.env.ASSETS.fetch(new Request(url)),
     load(),
   ]);
-  if (!meta || !page.ok) return page;
-  return new Response(addShareMeta(await page.text(), meta, url.href), {
+  const { share, texts = {} } = content ?? {};
+  if (!page.ok || (!share && Object.keys(texts).length === 0)) return page;
+  const html = fillTexts(await page.text(), texts);
+  return new Response(share ? addShareMeta(html, share, url.href) : html, {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'public, max-age=0, must-revalidate',

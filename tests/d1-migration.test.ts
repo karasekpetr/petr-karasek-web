@@ -69,6 +69,14 @@ describe('migrace D1', () => {
     );
   });
 
+  test('texty stránek začínají prázdné a prázdný text neuloží', () => {
+    const result = database();
+    expect(result.prepare('SELECT * FROM site_texts').all()).toEqual([]);
+    expect(() => result.exec("INSERT INTO site_texts VALUES ('klic', '')")).toThrow(
+      /CHECK/,
+    );
+  });
+
   test('hlídají stav galerie, rozměry a vazbu fotografie na galerii', () => {
     const result = database();
     const insert = (gallery: string, width: number) =>

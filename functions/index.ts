@@ -1,16 +1,21 @@
 import type { PagesFunctionContext } from './_lib/pages';
-import { pageWithShareMeta } from './_lib/share-meta';
+import { servePage } from './_lib/share-meta';
+import { SITE_TEXTS } from './_lib/site-texts';
 
 export function onRequestGet(context: PagesFunctionContext): Promise<Response> {
-  return pageWithShareMeta(context, async (repository) => {
-    const { hero } = await repository.getPublicCatalog();
-    return hero
-      ? {
-          title: 'Petr Karásek — Fotografické portfolio',
-          description: 'Fotografie krajiny, setkání a tichých míst mezi nimi.',
-          image: hero.url,
-          preload: true,
-        }
-      : null;
+  return servePage(context, async (repository) => {
+    const [{ hero }, texts] = await Promise.all([
+      repository.getPublicCatalog(),
+      repository.getSiteTexts(),
+    ]);
+    return {
+      texts,
+      share: hero && {
+        title: 'Petr Karásek — Fotografické portfolio',
+        description: texts['home-lead'] ?? SITE_TEXTS['home-lead'].original,
+        image: hero.url,
+        preload: true,
+      },
+    };
   });
 }

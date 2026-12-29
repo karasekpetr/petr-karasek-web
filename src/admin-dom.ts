@@ -40,6 +40,12 @@ export function icon(name: keyof typeof ICONS): SVGElement {
   return svg;
 }
 
+/** Ikona s popiskem; na úzkém displeji se popisek schová. */
+export const labelled = (name: keyof typeof ICONS, text: string) => [
+  icon(name),
+  element('span', {}, text),
+];
+
 export function button(
   content: Child | Child[],
   onclick: (event: MouseEvent) => void,
@@ -64,6 +70,22 @@ export function field(label: string, control: HTMLElement, hint?: string): HTMLE
 
 export function spinner(): HTMLElement {
   return element('span', { className: 'admin-spinner', ariaHidden: 'true' });
+}
+
+export type SaveState = 'saving' | 'saved' | 'failed' | 'untitled';
+
+/** Stav automatického ukládání; po selhání slouží jako tlačítko pro nový pokus. */
+export function showSaveState(control: HTMLButtonElement, state: SaveState): void {
+  control.disabled = state !== 'failed';
+  control.classList.toggle('is-failed', state === 'failed');
+  control.replaceChildren(
+    ...{
+      saving: [spinner(), 'Ukládám…'],
+      saved: [icon('check'), 'Uloženo'],
+      failed: ['Neuloženo – zkusit znovu'],
+      untitled: ['Zadejte název galerie'],
+    }[state],
+  );
 }
 
 /** Srovná potomky podle seznamu. Prvky na správném místě nechá být, neztratí tak fokus. */

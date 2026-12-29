@@ -21,12 +21,21 @@ export interface AdminGallery {
   photos: AdminPhoto[];
 }
 
+/** Text stránky, který lze změnit. */
+export interface AdminText {
+  value: string;
+  /** Znění, které se vrátí po vymazání */
+  original: string;
+  max: number;
+}
+
 export interface AdminCatalog {
   login: string;
   /** true na testovacím webu, kde změny neovlivní ostrý */
   testing: boolean;
   /** Fotografie vybraná do záhlaví webu, null = úvodní fotka první galerie */
   heroPhotoId: string | null;
+  texts: Record<string, AdminText>;
   galleries: AdminGallery[];
 }
 
@@ -70,10 +79,21 @@ function isAdminGallery(value: unknown): value is AdminGallery {
   );
 }
 
+function isAdminText(value: unknown): value is AdminText {
+  return (
+    isRecord(value) &&
+    typeof value.value === 'string' &&
+    typeof value.original === 'string' &&
+    typeof value.max === 'number'
+  );
+}
+
 export function parseAdminCatalog(value: unknown): AdminCatalog {
   if (
     !isRecord(value) ||
     typeof value.login !== 'string' ||
+    !isRecord(value.texts) ||
+    !Object.values(value.texts).every(isAdminText) ||
     !Array.isArray(value.galleries) ||
     !value.galleries.every(isAdminGallery)
   ) {
@@ -83,6 +103,7 @@ export function parseAdminCatalog(value: unknown): AdminCatalog {
     login: value.login,
     testing: value.testing === true,
     heroPhotoId: typeof value.heroPhotoId === 'string' ? value.heroPhotoId : null,
+    texts: value.texts as Record<string, AdminText>,
     galleries: value.galleries,
   };
 }
