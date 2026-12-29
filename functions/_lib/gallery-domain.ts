@@ -130,6 +130,13 @@ export function validatePhotoIds(body: unknown): string[] {
   return ids;
 }
 
+export function validateHeroPhoto(body: unknown): string | null {
+  if (!isRecord(body) || (body.photoId !== null && typeof body.photoId !== 'string')) {
+    fail('Výběr fotografie do záhlaví má neplatný formát.');
+  }
+  return body.photoId;
+}
+
 function isDimension(value: unknown): value is number {
   return (
     Number.isInteger(value) && (value as number) > 0 && (value as number) <= 20_000

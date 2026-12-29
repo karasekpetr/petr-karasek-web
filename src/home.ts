@@ -1,5 +1,10 @@
 import { formatPhotoCount } from './format';
-import { type PublicGallery, parsePublicGalleries } from './gallery-types';
+import {
+  parsePublicCatalog,
+  type PublicCatalog,
+  type PublicGallery,
+  type PublicPhoto,
+} from './gallery-types';
 import { mountJustifiedGrid } from './justified-grid';
 import './styles.css';
 
@@ -22,6 +27,25 @@ function renderNavigationMessage(
   container.replaceChildren(paragraph);
 }
 
+/**
+ * Karta má jen mírně jiný poměr stran než fotografie. Na úzkou by se nevešel název,
+ * z panoramatu by zbyl proužek.
+ */
+function cardRatio({ width, height }: PublicPhoto): number {
+  return Math.min(2, Math.max(1, width / height));
+}
+
+/** Fotka v záhlaví; dokud se nenačte, zůstává původní vzhled. */
+export function renderHeroPhoto(root: Document, photo: PublicPhoto | null): void {
+  const image = root.querySelector<HTMLImageElement>('[data-hero-photo]');
+  if (!image || !photo) return;
+  image.onload = () => {
+    image.hidden = false;
+    image.closest('.home-hero')?.classList.add('home-hero--photo');
+  };
+  image.src = photo.url;
+}
+
 export function renderGalleryNavigation(root: Document, items: PublicGallery[]): void {
   const container = root.querySelector<HTMLElement>('[data-gallery-navigation]');
   if (!container) return;
@@ -37,8 +61,8 @@ export function renderGalleryNavigation(root: Document, items: PublicGallery[]):
     link.className = 'gallery-card';
     link.dataset.galleryCard = '';
     link.dataset.layoutId = gallery.folderKey;
-    link.dataset.width = String(gallery.cover.width);
-    link.dataset.height = String(gallery.cover.height);
+    link.dataset.width = String(cardRatio(gallery.cover));
+    link.dataset.height = '1';
     link.href = `/gallery?slug=${encodeURIComponent(gallery.folderKey)}`;
 
     const image = root.createElement('img');
@@ -74,14 +98,14 @@ export function renderGalleryNavigation(root: Document, items: PublicGallery[]):
 export async function loadHomePage(
   root: Document,
   request: RequestFunction = fetch,
-): Promise<PublicGallery[] | null> {
+): Promise<PublicCatalog | null> {
   renderNavigationMessage(root, 'Načítám galerie…', 'status');
   try {
     const response = await request('/api/public/galleries');
     if (!response.ok) throw new Error(`API odpovědělo stavem ${response.status}.`);
-    const galleries = parsePublicGalleries(await response.json());
-    renderGalleryNavigation(root, galleries);
-    return galleries;
+    const catalog = parsePublicCatalog(await response.json());
+    renderGalleryNavigation(root, catalog.galleries);
+    return catalog;
   } catch {
     renderNavigationMessage(
       root,
@@ -93,8 +117,9 @@ export async function loadHomePage(
 }
 
 async function startHomePage(): Promise<void> {
-  const galleries = await loadHomePage(document);
-  if (!galleries) return;
+  const catalog = await loadHomePage(document);
+  if (!catalog) return;
+  renderHeroPhoto(document, catalog.hero);
   const grid = document.querySelector<HTMLElement>('[data-gallery-navigation]');
   if (grid) {
     mountJustifiedGrid(grid, '[data-gallery-card]', {

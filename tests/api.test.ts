@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type { AppEnvironment, PagesFunctionContext } from '../functions/_lib/pages';
 import { onRequestGet as catalog } from '../functions/api/admin/catalog';
+import { onRequestPut as saveHero } from '../functions/api/admin/hero';
 import { onRequestPost as createGallery } from '../functions/api/admin/galleries/index';
 import { onRequestPut as saveOrder } from '../functions/api/admin/galleries/order';
 import {
@@ -19,11 +20,14 @@ import { onRequestPost as upload } from '../functions/api/admin/uploads';
 import { onRequestGet as callback } from '../functions/api/auth/callback';
 import { onRequestGet as login } from '../functions/api/auth/login';
 import { onRequestPost as logout } from '../functions/api/auth/logout';
+import { onRequestGet as galleryPage } from '../functions/gallery';
+import { onRequestGet as homePage } from '../functions/index';
 import { onRequestGet as publicGalleries } from '../functions/api/public/galleries';
 import { onRequestGet as publicGallery } from '../functions/api/public/galleries/[folderKey]';
 import { FakeGitHub } from './helpers/fake-github';
 import { webpBytes } from './helpers/images';
 import { SqliteD1 } from './helpers/sqlite-d1';
+import { writeTiff } from './helpers/tiff';
 
 const ORIGIN = 'https://foto.example';
 const PHOTOS = 'https://photos.example';
@@ -34,6 +38,7 @@ type Body = Record<string, never>;
 let database: SqliteD1;
 let github: FakeGitHub;
 let deployed: Set<string>;
+let assetRequests: Request[];
 let env: AppEnvironment;
 let cookie: string;
 
@@ -41,9 +46,19 @@ beforeEach(() => {
   database = new SqliteD1();
   github = new FakeGitHub({ 'README.md': 'x' });
   deployed = new Set();
+  assetRequests = [];
   cookie = '';
   env = {
     DB: database,
+    ASSETS: {
+      fetch: async (request) => {
+        assetRequests.push(request);
+        return new Response(
+          '<html><head><title>Původní</title></head><body>Stránka</body></html>',
+          { headers: { 'Content-Type': 'text/html' } },
+        );
+      },
+    },
     PHOTOS_BASE_URL: PHOTOS,
     PHOTOS_REPOSITORY: 'karasekpetr/photos',
     PHOTOS_FOLDER: '',
@@ -223,6 +238,7 @@ describe('ochrana administrace', () => {
     ['založení', createGallery, 'POST'],
     ['pořadí', saveOrder, 'PUT'],
     ['uložení', saveGallery, 'PUT'],
+    ['fotka v záhlaví', saveHero, 'PUT'],
     ['smazání galerie', deleteGallery, 'DELETE'],
     ['přidání fotek', addPhotos, 'POST'],
     ['smazání fotek', deletePhotos, 'DELETE'],
@@ -467,6 +483,75 @@ describe('správa galerií', () => {
     expect((await order(['ticha-setkani'])).status).toBe(409);
   });
 
+  test('do záhlaví webu dá vybranou fotku, dokud ji web smí ukázat', async () => {
+    type Photo = { id: string; url: string };
+    type Catalog = {
+      galleries: Array<{ cover: Photo; photos: Photo[] }>;
+      hero: Photo | null;
+    };
+    const site = async () =>
+      (await call(publicGalleries, 'GET', '/x')).body as unknown as Catalog;
+    const choose = (photoId: unknown) =>
+      call(saveHero, 'PUT', '/x', { body: { photoId } });
+    const { galleries, hero } = await site();
+    const automatic = galleries[0].cover;
+    const chosen = galleries[1].photos[1];
+    expect(hero).toEqual(automatic);
+
+    expect((await choose(chosen.id)).body).toEqual({ heroPhotoId: chosen.id });
+    expect((await site()).hero).toEqual(chosen);
+    expect((await call(catalog, 'GET', '/x')).body.heroPhotoId).toBe(chosen.id);
+    const page = await (await call(homePage, 'GET', '/')).response.text();
+    expect(page).toContain(`<meta property="og:image" content="${chosen.url}" />`);
+    expect(page).toContain(`<link rel="preload" as="image" href="${chosen.url}" />`);
+
+    // Fotka ze skryté galerie ani nenasazená fotka na web nesmí, výběr ale zůstává.
+    database.sqlite.exec(
+      "UPDATE galleries SET status = 'draft' WHERE folder_key = 'ticha-setkani'",
+    );
+    expect((await site()).hero).toEqual(automatic);
+    database.sqlite.exec("UPDATE galleries SET status = 'published'");
+    database.sqlite.prepare('UPDATE photos SET ready = 0 WHERE id = ?').run(chosen.id);
+    expect((await site()).hero).toEqual(automatic);
+    database.sqlite.exec('UPDATE photos SET ready = 1');
+    expect((await site()).hero).toEqual(chosen);
+
+    expect((await choose('neexistuje')).status).toBe(404);
+    expect((await choose(1)).status).toBe(400);
+    expect((await choose(undefined)).status).toBe(400);
+    expect((await site()).hero).toEqual(chosen);
+    expect((await choose(null)).status).toBe(200);
+    expect((await site()).hero).toEqual(automatic);
+
+    await choose(chosen.id);
+    database.sqlite.exec("UPDATE galleries SET status = 'draft'");
+    expect(await site()).toEqual({ galleries: [], hero: null });
+  });
+
+  test('smazáním fotky nebo celé galerie se výběr do záhlaví zruší', async () => {
+    const heroPhotoId = async () =>
+      (await call(catalog, 'GET', '/x')).body.heroPhotoId as string | null;
+    const galleries = (await call(catalog, 'GET', '/x')).body.galleries as Array<{
+      folderKey: string;
+      photos: Array<{ id: string }>;
+    }>;
+    const { photos } = galleries.find((item) => item.folderKey === 'ticha-setkani')!;
+
+    await call(saveHero, 'PUT', '/x', { body: { photoId: photos[0].id } });
+    const removed = await call(deletePhotos, 'DELETE', '/x', {
+      key: 'ticha-setkani',
+      body: { ids: [photos[0].id] },
+    });
+    expect(removed.status).toBe(200);
+    expect(await heroPhotoId()).toBeNull();
+
+    await call(saveHero, 'PUT', '/x', { body: { photoId: photos[1].id } });
+    expect(await heroPhotoId()).toBe(photos[1].id);
+    const deleted = await call(deleteGallery, 'DELETE', '/x', { key: 'ticha-setkani' });
+    expect(deleted.status).toBe(200);
+    expect(await heroPhotoId()).toBeNull();
+  });
+
   test('uložení neprojde, když se fotky mezitím změnily v jiném okně', async () => {
     const result = await call(saveGallery, 'PUT', '/x', {
       key: 'ticha-setkani',
@@ -504,6 +589,13 @@ describe('správa galerií', () => {
       headers: { 'Content-Type': 'image/webp' },
     });
     expect(fake.status).toBe(400);
+
+    // TIFF převádí už prohlížeč, originál se na server nikdy nedostane.
+    const tiff = await call(upload, 'POST', '/x', {
+      body: writeTiff({ width: 4, height: 4, samples: Array(48).fill(9) }),
+      headers: { 'Content-Type': 'image/webp' },
+    });
+    expect(tiff.status).toBe(400);
 
     const huge = await call(upload, 'POST', '/x', {
       body: new Uint8Array(8 * 1024 * 1024 + 1),
@@ -569,6 +661,52 @@ describe('testovací web', () => {
 
     expect((await call(deleteGallery, 'DELETE', '/x', { key })).status).toBe(200);
     expect(github.files).toEqual(production);
+  });
+});
+
+describe('náhled při sdílení', () => {
+  const html = async (handler: Handler, path: string) => {
+    const { response } = await call(handler, 'GET', path, {
+      headers: { 'If-None-Match': '"stary"' },
+    });
+    return response.text();
+  };
+
+  test('úvodní stránka i galerie dostanou název a obrázek', async () => {
+    const home = await html(homePage, '/');
+    expect(home).toContain('<title>Petr Karásek — Fotografické portfolio</title>');
+    expect(home).toMatch(
+      /<meta property="og:image" content="https:\/\/photos\.example\/toulky-krajinou\/[0-9a-f]+\.webp" \/>/,
+    );
+    expect(home).toContain('<link rel="preload" as="image"');
+    expect(home).toContain('Stránka');
+
+    const gallery = await html(galleryPage, '/gallery?slug=ticha-setkani');
+    expect(gallery).toContain('<title>Tichá setkání — Petr Karásek</title>');
+    expect(gallery).toContain('Portréty tvorů');
+    // Stránka bez údajů nesmí přijít jako nezměněná (304).
+    expect(assetRequests.every((item) => !item.headers.has('If-None-Match'))).toBe(
+      true,
+    );
+  });
+
+  test('text z databáze nemůže do stránky vložit HTML', async () => {
+    database.sqlite.exec(
+      `UPDATE galleries SET title = '</title><script>alert("x")</script>', introduction = '"><b>$&'`,
+    );
+    const page = await html(galleryPage, '/gallery?slug=ticha-setkani');
+    expect(page).not.toContain('<script>');
+    expect(page).toContain('content="&quot;&gt;&lt;b&gt;$&amp;"');
+  });
+
+  test('neznámá nebo skrytá galerie a výpadek databáze vrátí původní stránku', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const original = await html(galleryPage, '/gallery?slug=neni');
+    expect(original).toContain('<title>Původní</title>');
+    database.sqlite.exec("UPDATE galleries SET status = 'draft'");
+    expect(await html(galleryPage, '/gallery?slug=ticha-setkani')).toBe(original);
+    database.sqlite.exec('DROP TABLE photos');
+    expect(await html(homePage, '/')).toBe(original);
   });
 });
 

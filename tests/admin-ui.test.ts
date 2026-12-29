@@ -26,6 +26,7 @@ interface Call {
 }
 
 let galleries: AdminGallery[];
+let heroPhotoId: string | null;
 let calls: Call[];
 let failure: { url: string; status: number; error: string } | null;
 let confirmed: boolean;
@@ -46,7 +47,11 @@ async function request(
   const key = url.match(/galleries\/([^/]+)/)?.[1];
   const gallery = galleries.find((candidate) => candidate.folderKey === key);
   if (url === '/api/admin/catalog') {
-    return Response.json({ login: 'karasekpetr', galleries });
+    return Response.json({ login: 'karasekpetr', heroPhotoId, galleries });
+  }
+  if (url === '/api/admin/hero') {
+    heroPhotoId = body.photoId;
+    return Response.json({ heroPhotoId });
   }
   if (url === '/api/admin/galleries') {
     const created: AdminGallery = {
@@ -148,6 +153,9 @@ async function start(hash = '') {
       return {
         full: new Blob(['f'], { type: 'image/webp' }),
         thumb: new Blob(['t'], { type: 'image/webp' }),
+        original: (file as File).name.startsWith('mala')
+          ? { width: 625, height: 350 }
+          : { width: 6000, height: 4000 },
       };
     },
   });
@@ -184,6 +192,7 @@ beforeEach(() => {
   questions = [];
   failure = null;
   confirmed = true;
+  heroPhotoId = null;
   onPrepare = () => undefined;
   galleries = [
     {
@@ -476,6 +485,90 @@ describe('výběr a řazení fotek', () => {
   });
 });
 
+describe('fotka v záhlaví webu', () => {
+  const heroes = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-photo].is-hero')].map(
+      (tile) => tile.dataset.photo,
+    );
+
+  test('vybere se na dlaždici, v liště i v popisu a stejně se zruší', async () => {
+    const app = await start('galerie=hory');
+    expect(heroes()).toEqual([]);
+    query('[data-photo="b"] [data-hero]').click();
+    await app.whenIdle();
+    expect(last()).toMatchObject({ url: '/api/admin/hero', body: { photoId: 'b' } });
+    expect(heroes()).toEqual(['b']);
+    expect(status()).toContain('Fotka je v záhlaví webu.');
+    // Úvodní fotka galerie je na výběru nezávislá.
+    expect(galleries[0].coverPhotoId).toBe('a');
+
+    clickPhoto('c');
+    query('[data-set-hero]').click();
+    await app.whenIdle();
+    expect(heroes()).toEqual(['c']);
+    expect(query('[data-set-hero]').textContent).toBe('Zrušit ze záhlaví webu');
+
+    query('[data-photo="c"] [data-detail]').click();
+    query('dialog [data-hero]').click();
+    await app.whenIdle();
+    expect(heroPhotoId).toBeNull();
+    expect(heroes()).toEqual([]);
+    expect(query('dialog [data-hero]').textContent).toBe('Použít v záhlaví webu');
+    expect(status()).toContain('zase úvodní fotka první galerie');
+  });
+
+  test('když uložení selže, vrátí předchozí výběr', async () => {
+    heroPhotoId = 'a';
+    const app = await start('galerie=hory');
+    failure = { url: '/admin/hero', status: 500, error: 'Databáze neodpovídá.' };
+    query('[data-photo="b"] [data-hero]').click();
+    expect(heroes()).toEqual(['b']);
+    await app.whenIdle();
+    expect(heroes()).toEqual(['a']);
+    expect(status()).toContain('Databáze neodpovídá.');
+  });
+
+  test('přehled ukáže, která fotka v záhlaví je, a výběr umí zrušit', async () => {
+    const summary = () => query('[data-hero-summary]');
+    const image = () => summary().querySelector('img')!.getAttribute('src');
+    heroPhotoId = 'c';
+    const app = await start();
+    expect(summary().textContent).toContain('Vybraná fotka z galerie „Hory“.');
+    expect(image()).toContain('/c-nahled');
+
+    query('[data-reset-hero]').click();
+    await app.whenIdle();
+    expect(heroPhotoId).toBeNull();
+    expect(summary().textContent).toContain('Automaticky');
+    expect(image()).toContain('/a-nahled');
+  });
+
+  test('u fotky, kterou web ještě neukazuje, vysvětlí proč', async () => {
+    galleries[1].photos = [photo('v')];
+    const app = await start('galerie=voda');
+    query('[data-photo="v"] [data-hero]').click();
+    await app.whenIdle();
+    expect(status()).toContain('až galerii publikujete');
+
+    window.location.hash = '';
+    window.dispatchEvent(new Event('hashchange'));
+    const summary = query('[data-hero-summary]');
+    expect(summary.textContent).toContain('„Voda“, která není na webu');
+    expect(summary.querySelector('img')!.getAttribute('src')).toContain('/a-nahled');
+  });
+
+  test('po smazání vybrané fotky přehled zase ukazuje výchozí', async () => {
+    heroPhotoId = 'b';
+    const app = await start('galerie=hory');
+    clickPhoto('b');
+    query('[data-delete-photos]').click();
+    await app.whenIdle();
+    window.location.hash = '';
+    window.dispatchEvent(new Event('hashchange'));
+    expect(query('[data-hero-summary]').textContent).toContain('Automaticky');
+  });
+});
+
 describe('popis a náhled', () => {
   test('v detailu lze popsat jednu fotku za druhou', async () => {
     const app = await start('galerie=hory');
@@ -567,6 +660,15 @@ describe('nahrávání', () => {
     expect(calls.find((call) => call.url.endsWith('/photos'))!.body).toMatchObject({
       photos: [{ name: 'nova.jpg' }],
     });
+  });
+
+  test('upozorní na fotky s nízkým rozlišením', async () => {
+    const app = await start('galerie=hory');
+    await choose(app, ['velka.jpg', 'mala.jpg']);
+    expect(status()).toContain('Přidáno: 2 fotografie');
+    expect(status()).toContain('Nízké rozlišení');
+    expect(status()).toContain('mala.jpg (625 × 350)');
+    expect(status()).not.toContain('velka.jpg');
   });
 
   test('nahrávání doběhne i po odchodu z galerie', async () => {

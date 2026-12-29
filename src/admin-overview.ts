@@ -1,10 +1,13 @@
 import { button, element, icon } from './admin-dom';
+import { chosenHero, defaultHero } from './admin-hero';
 import { makeSortable } from './admin-sortable';
 import type { AdminGallery } from './admin-types';
 import { formatPhotoCount } from './format';
 
 export interface OverviewOptions {
   galleries: readonly AdminGallery[];
+  heroPhotoId: string | null;
+  onResetHero: () => void;
   onOpen: (folderKey: string) => void;
   onCreate: (title: string) => void;
   onOrder: (folderKeys: string[]) => void;
@@ -47,6 +50,39 @@ function album(gallery: AdminGallery, onOpen: () => void): HTMLElement {
         { className: `admin-badge${published ? ' admin-badge--published' : ''}` },
         published ? 'Na webu' : 'Není na webu',
       ),
+    ),
+  );
+}
+
+function heroSummary(options: OverviewOptions): HTMLElement | null {
+  const chosen = chosenHero(options.galleries, options.heroPhotoId);
+  const automatic = defaultHero(options.galleries);
+  const shown = chosen?.onWeb ? chosen.photo : automatic;
+  if (!chosen && !shown) return null;
+  const title = chosen && `„${chosen.gallery.title}“`;
+  let description =
+    'Automaticky úvodní fotka první galerie. Jinou vyberete v galerii tlačítkem Záhlaví.';
+  if (chosen?.onWeb) description = `Vybraná fotka z galerie ${title}.`;
+  else if (chosen?.gallery.status === 'published') {
+    description = `Vybraná fotka z galerie ${title} se právě nasazuje na web.`;
+  } else if (chosen) {
+    description = `Vybraná fotka je v galerii ${title}, která není na webu. Zatím se ukazuje úvodní fotka první galerie.`;
+  }
+  return element(
+    'section',
+    { className: 'admin-hero', dataset: { heroSummary: '' } },
+    shown ? element('img', { src: shown.thumbUrl, alt: '', loading: 'lazy' }) : null,
+    element(
+      'div',
+      {},
+      element('h2', {}, 'Fotka v záhlaví webu'),
+      element('p', {}, description),
+      chosen
+        ? button('Zrušit výběr', options.onResetHero, {
+            className: 'admin-textbutton',
+            dataset: { resetHero: '' },
+          })
+        : null,
     ),
   );
 }
@@ -111,5 +147,6 @@ export function renderOverview(options: OverviewOptions): HTMLElement {
           'Pořadí galerií na webu změníte přetažením, na telefonu po podržení prstu, z klávesnice Shift + šipkami.',
         )
       : null,
+    heroSummary(options),
   );
 }

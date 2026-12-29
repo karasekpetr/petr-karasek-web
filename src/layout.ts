@@ -21,13 +21,20 @@ export interface LayoutRow<T extends SizedItem> {
   items: Array<LayoutItem<T>>;
 }
 
+/** O kolik smí být řádek vyšší než cílová výška, aby zaplnil šířku; samotná fotka víc. */
+const ROW_STRETCH = 1.4;
+const SINGLE_STRETCH = 2;
+
 function sizeRow<T extends SizedItem>(
   items: T[],
   containerWidth: number,
-  gap: number,
+  { gap, targetRowHeight }: LayoutOptions,
 ): LayoutRow<T> {
-  const availableWidth = containerWidth - gap * (items.length - 1);
   const ratioTotal = items.reduce((sum, item) => sum + item.width / item.height, 0);
+  const fullWidth = containerWidth - gap * (items.length - 1);
+  const maximum = targetRowHeight * (items.length === 1 ? SINGLE_STRETCH : ROW_STRETCH);
+  // Pár fotografií na výšku by na celou šířku narostlo přes obrazovku.
+  const availableWidth = Math.min(fullWidth, Math.round(maximum * ratioTotal));
   const height = Math.round(availableWidth / ratioTotal);
   let usedWidth = 0;
 
@@ -75,7 +82,7 @@ export function calculateJustifiedRows<T extends SizedItem>(
     const isLast = index === items.length - 1;
 
     if (projectedWidth >= containerWidth || isLast) {
-      rows.push(sizeRow(currentRow, containerWidth, options.gap));
+      rows.push(sizeRow(currentRow, containerWidth, options));
       currentRow = [];
       ratioTotal = 0;
     }
@@ -87,11 +94,11 @@ export function calculateJustifiedRows<T extends SizedItem>(
     const previousItems = rows.pop()!.items.map((layoutItem) => layoutItem.item);
 
     if (previousItems.length <= 2) {
-      rows.push(sizeRow([...previousItems, orphan], containerWidth, options.gap));
+      rows.push(sizeRow([...previousItems, orphan], containerWidth, options));
     } else {
       const companion = previousItems.pop()!;
-      rows.push(sizeRow(previousItems, containerWidth, options.gap));
-      rows.push(sizeRow([companion, orphan], containerWidth, options.gap));
+      rows.push(sizeRow(previousItems, containerWidth, options));
+      rows.push(sizeRow([companion, orphan], containerWidth, options));
     }
   }
 

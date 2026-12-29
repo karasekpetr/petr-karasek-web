@@ -50,6 +50,39 @@ html:has(dialog[open]) {
   margin-top: 2rem;
 }
 
+.admin-hero {
+  display: flex;
+  align-items: center;
+  margin-top: 2rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--line);
+  gap: 1.25rem;
+}
+
+.admin-hero img {
+  width: 9rem;
+  height: 5.5rem;
+  flex: none;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.admin-hero h2,
+.admin-hero p {
+  margin: 0;
+}
+
+.admin-hero h2 {
+  font-size: 1rem;
+}
+
+.admin-hero p {
+  margin-top: 0.3rem;
+  color: var(--muted);
+  font-size: 0.87rem;
+  line-height: 1.5;
+}
+
 .admin-link {
   text-decoration: underline;
 }
@@ -595,9 +628,14 @@ html:has(dialog[open]) {
 
 .admin-tile__check,
 .admin-tile__edit,
-.admin-tile__star {
+.admin-tile__marks {
   position: absolute;
   z-index: 1;
+}
+
+.admin-tile__check,
+.admin-tile__edit,
+.admin-tile__marks button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -621,7 +659,7 @@ html:has(dialog[open]) {
 }
 
 .admin-tile__edit,
-.admin-tile__star {
+.admin-tile__marks button {
   min-height: 2rem;
   border: 0;
   border-radius: 100vw;
@@ -636,34 +674,45 @@ html:has(dialog[open]) {
   width: 2rem;
 }
 
-.admin-tile__star {
+/* Mezi tlačítky musí jít kliknout na fotku pod nimi. */
+.admin-tile__marks {
   bottom: 0.45rem;
   left: 0.45rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  pointer-events: none;
+}
+
+.admin-tile__marks button {
   padding: 0 0.75rem 0 0.55rem;
+  pointer-events: auto;
   font-size: 0.78rem;
   font-weight: 600;
   gap: 0.35rem;
 }
 
 .admin-tile__edit:hover,
-.admin-tile__star:hover {
+.admin-tile__marks button:hover {
   background: rgb(0 0 0 / 85%);
 }
 
 .admin-tile__frame:hover::after,
 .admin-tile__frame:hover .admin-tile__check,
 .admin-tile__frame:hover .admin-tile__edit,
-.admin-tile__frame:hover .admin-tile__star,
+.admin-tile__frame:hover .admin-tile__marks button,
 .admin-tile__frame:focus-within .admin-tile__check,
 .admin-tile__frame:focus-within .admin-tile__edit,
-.admin-tile__frame:focus-within .admin-tile__star,
+.admin-tile__frame:focus-within .admin-tile__marks button,
 .is-selecting .admin-tile__frame::after,
 .is-selecting .admin-tile__check,
-.is-cover .admin-tile__star {
+.is-cover .admin-tile__star,
+.is-hero .admin-tile__hero {
   opacity: 1;
 }
 
-.is-cover .admin-tile__star {
+.is-cover .admin-tile__star,
+.is-hero .admin-tile__hero {
   color: #0b0b0a;
   background: var(--accent);
 }
@@ -944,6 +993,15 @@ html:has(dialog[open]) {
   .admin-tile__edit {
     opacity: 1;
   }
+
+  /* Tady jen označují, jinak by je ťuknutí na fotku omylem přepínalo. */
+  .admin-tile__frame .admin-tile__marks button {
+    pointer-events: none;
+  }
+
+  .admin-tile__marks button[aria-pressed='false'] {
+    display: none;
+  }
 }
 
 @media (max-width: 45rem) {
@@ -958,6 +1016,11 @@ html:has(dialog[open]) {
     padding: 0;
   }
 
+  .admin-bar--selection {
+    gap: 0.35rem;
+  }
+
+  .admin-bar--selection strong span,
   .admin-bar .admin-button .admin-icon + span {
     position: absolute;
     overflow: hidden;

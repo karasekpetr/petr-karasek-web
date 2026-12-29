@@ -11,6 +11,6 @@ export function onRequestGet(context: PagesFunctionContext): Promise<Response> {
     const repository = repositoryFor(context.env);
     // Dokončí zveřejnění i tehdy, když správce po nahrání administraci zavřel.
     context.waitUntil?.(publishDeployedPhotos(repository));
-    return jsonResponse({ galleries: await repository.getPublicGalleries() });
+    return jsonResponse(await repository.getPublicCatalog());
   });
 }

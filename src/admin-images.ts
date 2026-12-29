@@ -1,10 +1,16 @@
+import { isTiff, tiffToPng } from './admin-tiff';
+
 export interface PreparedImage {
   full: Blob;
   thumb: Blob;
+  /** Rozměry původní fotografie. */
+  original: { width: number; height: number };
 }
 
-const FULL_SIZE = 2560;
-const THUMB_SIZE = 1280;
+/** Na monitor stačí, na velký tisk ne; víc by se dalo zneužít. */
+export const FULL_SIZE = 1600;
+/** Náhled na výšku je v mřížce stejně široký jako na šířku, potřebuje víc bodů. */
+export const THUMB_SIZE = { landscape: 800, portrait: 1000 };
 
 export function fitInside(
   width: number,
@@ -53,18 +59,45 @@ async function compress(canvas: Canvas, quality: number): Promise<Blob> {
   return jpeg;
 }
 
-/** Zmenší fotografii a překódováním odstraní EXIF včetně polohy. */
-export async function prepareImage(file: Blob): Promise<PreparedImage> {
-  let bitmap: ImageBitmap;
+interface OpenedImage {
+  bitmap: ImageBitmap;
+  width: number;
+  height: number;
+}
+
+async function openImage(file: Blob): Promise<OpenedImage> {
   try {
-    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    return { bitmap, width: bitmap.width, height: bitmap.height };
   } catch {
-    throw new Error('tento formát prohlížeč neotevře, použijte JPEG, PNG nebo WebP');
+    if (!(await isTiff(file))) {
+      throw new Error(
+        'tento formát prohlížeč neotevře, použijte JPEG, PNG, WebP nebo TIFF',
+      );
+    }
   }
+  // Rezerva nad výslednou velikostí nechá poslední, jemné zmenšení na prohlížeči.
+  const { png, width, height } = await tiffToPng(file, FULL_SIZE * 1.5);
+  return { bitmap: await createImageBitmap(png), width, height };
+}
+
+/**
+ * Zmenší fotografii a překódováním odstraní EXIF včetně polohy. Na server jde jen
+ * výsledek, původní soubor počítač neopustí.
+ */
+export async function prepareImage(file: Blob): Promise<PreparedImage> {
+  const { bitmap, width, height } = await openImage(file);
   try {
     const full = draw(bitmap, FULL_SIZE);
-    const thumb = draw(full, THUMB_SIZE);
-    return { full: await compress(full, 0.86), thumb: await compress(thumb, 0.8) };
+    const thumb = draw(
+      full,
+      width < height ? THUMB_SIZE.portrait : THUMB_SIZE.landscape,
+    );
+    return {
+      full: await compress(full, 0.8),
+      thumb: await compress(thumb, 0.75),
+      original: { width, height },
+    };
   } finally {
     bitmap.close();
   }
