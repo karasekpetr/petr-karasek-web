@@ -83,7 +83,7 @@ export class GalleryEditor {
   private readonly picker = element('input', {
     type: 'file',
     multiple: true,
-    accept: 'image/jpeg,image/png,image/webp,image/avif',
+    accept: 'image/jpeg,image/png,image/webp,image/avif,image/tiff,.tif,.tiff',
     dataset: { upload: '' },
     onchange: () => {
       const files = [...(this.picker.files ?? [])];

@@ -27,6 +27,7 @@ import { onRequestGet as publicGallery } from '../functions/api/public/galleries
 import { FakeGitHub } from './helpers/fake-github';
 import { webpBytes } from './helpers/images';
 import { SqliteD1 } from './helpers/sqlite-d1';
+import { writeTiff } from './helpers/tiff';
 
 const ORIGIN = 'https://foto.example';
 const PHOTOS = 'https://photos.example';
@@ -588,6 +589,13 @@ describe('správa galerií', () => {
       headers: { 'Content-Type': 'image/webp' },
     });
     expect(fake.status).toBe(400);
+
+    // TIFF převádí už prohlížeč, originál se na server nikdy nedostane.
+    const tiff = await call(upload, 'POST', '/x', {
+      body: writeTiff({ width: 4, height: 4, samples: Array(48).fill(9) }),
+      headers: { 'Content-Type': 'image/webp' },
+    });
+    expect(tiff.status).toBe(400);
 
     const huge = await call(upload, 'POST', '/x', {
       body: new Uint8Array(8 * 1024 * 1024 + 1),
