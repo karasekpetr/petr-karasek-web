@@ -106,6 +106,7 @@ export async function loadGalleryPage(
   root: Document,
   folderKey: string,
   request: RequestFunction = fetch,
+  preview = false,
 ): Promise<PublicGallery | null> {
   if (!folderKey) {
     renderNotFound(root);
@@ -113,9 +114,18 @@ export async function loadGalleryPage(
   }
   renderGalleryMessage(root, 'Načítám galerii…', 'status');
   try {
+    const key = encodeURIComponent(folderKey);
     const response = await request(
-      `/api/public/galleries/${encodeURIComponent(folderKey)}`,
+      preview ? `/api/admin/galleries/${key}/preview` : `/api/public/galleries/${key}`,
     );
+    if (response.status === 404 && preview) {
+      renderGalleryMessage(
+        root,
+        'Náhled bude k dispozici, jakmile se nasadí první fotografie.',
+        'status',
+      );
+      return null;
+    }
     if (response.status === 404) {
       renderNotFound(root);
       return null;
@@ -135,8 +145,17 @@ export async function loadGalleryPage(
 }
 
 async function startGalleryPage(): Promise<void> {
-  const folderKey = new URLSearchParams(window.location.search).get('slug') ?? '';
-  const gallery = await loadGalleryPage(document, folderKey);
+  const parameters = new URLSearchParams(window.location.search);
+  // Náhled z administrace; bez přihlášení správce ho server odmítne.
+  const preview = parameters.has('nahled');
+  if (preview) {
+    // Odkazy by v rámu náhledu odvedly na jinou stránku.
+    document.addEventListener('click', (event) => {
+      if ((event.target as Element).closest('a[href]')) event.preventDefault();
+    });
+  }
+  const folderKey = parameters.get('slug') ?? '';
+  const gallery = await loadGalleryPage(document, folderKey, fetch, preview);
   if (!gallery) return;
   const grid = document.querySelector<HTMLElement>('[data-photo-grid]');
   if (grid) {

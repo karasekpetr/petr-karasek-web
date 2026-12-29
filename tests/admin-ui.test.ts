@@ -29,6 +29,7 @@ let galleries: AdminGallery[];
 let calls: Call[];
 let failure: { url: string; status: number; error: string } | null;
 let confirmed: boolean;
+let questions: string[];
 
 /** Server v paměti se stejným chováním jako API. */
 async function request(
@@ -93,10 +94,15 @@ const query = <T extends HTMLElement>(selector: string): T => {
   return result;
 };
 const status = () => query('[data-admin-status]').textContent;
-const cards = () =>
+const tiles = () =>
   [...document.querySelectorAll<HTMLElement>('[data-photo]')].map(
-    (card) => card.dataset.photo,
+    (tile) => tile.dataset.photo,
   );
+const selected = () =>
+  [...document.querySelectorAll<HTMLElement>('[data-photo].is-selected')].map(
+    (tile) => tile.dataset.photo,
+  );
+const saves = () => calls.filter((call) => call.method === 'PUT');
 const last = () => calls.at(-1)!;
 
 function type(selector: string, value: string): void {
@@ -105,23 +111,40 @@ function type(selector: string, value: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+function press(selector: string, key: string, options: KeyboardEventInit = {}): void {
+  query(selector).dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options }),
+  );
+}
+
+function clickPhoto(id: string, options: MouseEventInit = {}): void {
+  query(`[data-photo="${id}"] [data-handle]`).dispatchEvent(
+    new MouseEvent('click', { bubbles: true, ...options }),
+  );
+}
+
 /** Zapíše stav ukazatele při každém kroku přípravy fotografie. */
 let onPrepare: () => void;
 
 async function start(hash = '') {
   window.location.hash = hash;
   document.body.innerHTML = `
+    <div data-admin-account></div>
     <main data-admin-page>
       <div data-admin-status></div>
       <div data-admin-content></div>
     </main>`;
   const app = createAdminApp(query('[data-admin-page]'), {
     request,
-    confirm: () => confirmed,
+    confirm: async (message) => {
+      questions.push(message);
+      return confirmed;
+    },
     prepare: async (file) => {
       onPrepare();
-      if ((file as File).name.endsWith('.heic'))
+      if ((file as File).name.endsWith('.heic')) {
         throw new Error('nepodporovaný formát');
+      }
       return {
         full: new Blob(['f'], { type: 'image/webp' }),
         thumb: new Blob(['t'], { type: 'image/webp' }),
@@ -145,8 +168,20 @@ async function choose(
   await app.whenIdle();
 }
 
+/** Aplikace žije stejně dlouho jako stránka, mezi testy se proto odpojuje ručně. */
+let listeners: Array<Parameters<typeof window.addEventListener>>;
+
 beforeEach(() => {
+  listeners = [];
+  const add = window.addEventListener.bind(window);
+  vi.spyOn(window, 'addEventListener').mockImplementation(
+    (...parameters: Parameters<typeof window.addEventListener>) => {
+      listeners.push(parameters);
+      add(...parameters);
+    },
+  );
   calls = [];
+  questions = [];
   failure = null;
   confirmed = true;
   onPrepare = () => undefined;
@@ -157,7 +192,7 @@ beforeEach(() => {
       introduction: 'Úvod',
       status: 'published',
       coverPhotoId: 'a',
-      photos: [photo('a'), photo('b'), photo('c')],
+      photos: [photo('a'), photo('b'), photo('c'), photo('d')],
     },
     {
       folderKey: 'voda',
@@ -169,17 +204,29 @@ beforeEach(() => {
     },
   ];
   URL.createObjectURL = () => 'blob:nahled';
+  // jsdom neumí modální dialogy.
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function (value = '') {
+    this.open = false;
+    this.returnValue = value;
+    this.dispatchEvent(new Event('close'));
+  };
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  for (const [type, listener, options] of listeners) {
+    window.removeEventListener(type, listener, options);
+  }
   document.body.innerHTML = '';
   window.history.replaceState(null, '', '/');
 });
 
-describe('administrace galerií', () => {
+describe('přihlášení a přehled', () => {
   test('výchozí požadavek nevolá nativní fetch jako metodu jiného objektu', async () => {
     vi.stubGlobal('fetch', async function (this: unknown, input: string) {
       if (this !== undefined && this !== globalThis) {
@@ -225,59 +272,244 @@ describe('administrace galerií', () => {
     expect(window.location.hash).toBe('#galerie=nova');
   });
 
-  test('přesune galerii, a když uložení selže, pořadí vrátí', async () => {
+  test('změní pořadí galerií, a když uložení selže, vrátí ho', async () => {
     const app = await start();
     const order = () =>
       [...document.querySelectorAll<HTMLElement>('[data-gallery]')].map(
-        (row) => row.dataset.gallery,
+        (item) => item.dataset.gallery,
       );
-    query('[data-gallery="hory"] [data-move="down"]').click();
+    press('[data-gallery="hory"] [data-handle]', 'ArrowRight', { shiftKey: true });
     await app.whenIdle();
     expect(last().body).toEqual({ folderKeys: ['voda', 'hory'] });
     expect(order()).toEqual(['voda', 'hory']);
 
     failure = { url: 'order', status: 502, error: 'Nejde to.' };
-    query('[data-gallery="hory"] [data-move="up"]').click();
+    press('[data-gallery="hory"] [data-handle]', 'ArrowLeft', { shiftKey: true });
     await app.whenIdle();
     expect(order()).toEqual(['voda', 'hory']);
-    expect(status()).toBe('Nejde to.');
+    expect(status()).toContain('Nejde to.');
   });
 
-  test('uloží texty, náhled, stav i nové pořadí fotografií', async () => {
-    const app = await start('galerie=hory');
-    expect(query<HTMLButtonElement>('[data-save]').disabled).toBe(true);
+  test('názvy vkládá jako text, ne jako HTML', async () => {
+    galleries[0].title = '<img src=x onerror=alert(1)>';
+    await start();
+    expect(document.querySelector('[data-gallery="hory"] h2 img')).toBeNull();
+    expect(query('[data-gallery="hory"] h2').textContent).toBe(galleries[0].title);
+  });
+});
 
+describe('automatické ukládání', () => {
+  test('uloží texty samo chvíli po dopsání, jedním požadavkem', async () => {
+    vi.useFakeTimers();
+    await start('galerie=hory');
+    type('[name="title"]', 'Velké');
     type('[name="title"]', 'Velké hory');
     type('[data-photo="b"] [data-caption]', 'Ráno');
-    query<HTMLInputElement>('[data-photo="c"] [name="cover"]').click();
-    query('[data-photo="c"] [data-move="up"]').click();
-    expect(cards()).toEqual(['a', 'c', 'b']);
-    query('[data-save]').click();
-    await app.whenIdle();
+    await vi.advanceTimersByTimeAsync(700);
+    expect(saves()).toHaveLength(0);
+    expect(query('[data-save-state]').textContent).toContain('Ukládám');
 
-    expect(last()).toEqual({
-      method: 'PUT',
-      url: '/api/admin/galleries/hory',
-      body: {
-        title: 'Velké hory',
-        introduction: 'Úvod',
-        status: 'published',
-        coverPhotoId: 'c',
-        photos: [
-          { id: 'a', alt: '', caption: '' },
-          { id: 'c', alt: '', caption: '' },
-          { id: 'b', alt: '', caption: 'Ráno' },
-        ],
-      },
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(saves()).toHaveLength(1);
+    expect(last().body).toMatchObject({
+      title: 'Velké hory',
+      introduction: 'Úvod',
+      status: 'published',
+      coverPhotoId: 'a',
+      photos: [{ id: 'a' }, { id: 'b', caption: 'Ráno' }, { id: 'c' }, { id: 'd' }],
     });
-    expect(status()).toContain('vidět na webu');
-    expect(query<HTMLButtonElement>('[data-save]').disabled).toBe(true);
+    expect(query('[data-save-state]').textContent).toContain('Uloženo');
   });
 
-  test('nahraje fotografie jedním zápisem a rozepsané texty zachová', async () => {
+  test('úvodní fotku uloží hned a nahrání dalších fotek ji nezmění', async () => {
+    const app = await start('galerie=hory');
+    query('[data-photo="c"] [data-cover]').click();
+    await choose(app, ['1.jpg', '2.jpg']);
+
+    expect(galleries[0].coverPhotoId).toBe('c');
+    expect(saves()[0].body).toMatchObject({ coverPhotoId: 'c' });
+    expect(
+      [...document.querySelectorAll<HTMLElement>('.is-cover')].map(
+        (t) => t.dataset.photo,
+      ),
+    ).toEqual(['c']);
+    expect(tiles()).toHaveLength(6);
+  });
+
+  test('bez názvu neukládá a po opuštění pole vrátí poslední uložený', async () => {
+    const app = await start('galerie=hory');
+    type('[name="title"]', ' ');
+    await app.whenIdle();
+    expect(saves()).toHaveLength(0);
+
+    query('[name="title"]').dispatchEvent(new Event('blur'));
+    await app.whenIdle();
+    expect(last().body).toMatchObject({ title: 'Hory' });
+  });
+
+  test('po selhání nechá úpravy na stránce a nabídne nový pokus', async () => {
+    const app = await start('galerie=hory');
+    failure = { url: 'galleries/hory', status: 401, error: 'Přihlášení vypršelo.' };
+    type('[name="title"]', 'Rozepsaný');
+    await app.whenIdle();
+
+    expect(status()).toContain('Přihlášení vypršelo.');
+    expect(query<HTMLAnchorElement>('[data-admin-status] a').target).toBe('_blank');
+    expect(query<HTMLInputElement>('[name="title"]').value).toBe('Rozepsaný');
+
+    failure = null;
+    query('[data-save-state]').click();
+    await app.whenIdle();
+    expect(galleries[0].title).toBe('Rozepsaný');
+    expect(query('[data-save-state]').textContent).toContain('Uloženo');
+  });
+
+  test('odchod na přehled rozepsané změny uloží', async () => {
+    const app = await start('galerie=hory');
+    type('[name="introduction"]', 'Nový úvod');
+    query('[data-back]').click();
+    expect(document.querySelectorAll('[data-gallery]')).toHaveLength(2);
+    await app.whenIdle();
+    expect(galleries[0].introduction).toBe('Nový úvod');
+  });
+
+  test('publikuje a skryje galerii, prázdnou publikovat nejde', async () => {
+    const app = await start('galerie=hory');
+    query('[data-unpublish]').click();
+    await app.whenIdle();
+    expect(galleries[0].status).toBe('draft');
+    query('[data-publish]').click();
+    await app.whenIdle();
+    expect(galleries[0].status).toBe('published');
+    expect(status()).toContain('Galerie je na webu.');
+
+    await start('galerie=voda');
+    expect(query<HTMLButtonElement>('[data-publish]').disabled).toBe(true);
+  });
+});
+
+describe('výběr a řazení fotek', () => {
+  test('klik fotku označí, další klik výběr zruší', async () => {
+    await start('galerie=hory');
+    expect(query('[data-selection-bar]').hidden).toBe(true);
+    clickPhoto('b');
+    expect(selected()).toEqual(['b']);
+    expect(query('[data-photo="b"] [data-handle]').getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(query('[data-selection-bar]').textContent).toContain('Vybráno: 1');
+    clickPhoto('b');
+    expect(selected()).toEqual([]);
+    expect(query('[data-selection-bar]').hidden).toBe(true);
+    expect(calls).toHaveLength(1);
+  });
+
+  test('Shift vybere rozsah, Ctrl+A vše a Escape výběr zruší', async () => {
+    await start('galerie=hory');
+    clickPhoto('b');
+    clickPhoto('d', { shiftKey: true });
+    expect(selected()).toEqual(['b', 'c', 'd']);
+    press('[data-photo="b"] [data-handle]', 'a', { ctrlKey: true });
+    expect(selected()).toEqual(['a', 'b', 'c', 'd']);
+    press('[data-photo="b"] [data-handle]', 'Escape');
+    expect(selected()).toEqual([]);
+  });
+
+  test('klávesy při psaní popisku fotky nevybírají ani nemažou', async () => {
+    await start('galerie=hory');
+    clickPhoto('a');
+    press('[data-photo="b"] [data-caption]', 'Delete');
+    press('[data-photo="b"] [data-caption]', 'a', { ctrlKey: true });
+    expect(selected()).toEqual(['a']);
+    expect(questions).toEqual([]);
+  });
+
+  test('jednu vybranou fotku nastaví jako úvodní', async () => {
+    const app = await start('galerie=hory');
+    clickPhoto('d');
+    query('[data-set-cover]').click();
+    await app.whenIdle();
+    expect(galleries[0].coverPhotoId).toBe('d');
+  });
+
+  test('Shift a šipka posune fotku a pořadí uloží', async () => {
+    const app = await start('galerie=hory');
+    press('[data-photo="a"] [data-handle]', 'ArrowRight', { shiftKey: true });
+    press('[data-photo="a"] [data-handle]', 'ArrowRight', { shiftKey: true });
+    await app.whenIdle();
+    expect(tiles()).toEqual(['b', 'c', 'a', 'd']);
+    expect(galleries[0].photos.map((item) => item.id)).toEqual(['b', 'c', 'a', 'd']);
+    expect(document.activeElement).toBe(query('[data-photo="a"] [data-handle]'));
+  });
+
+  test('smaže vybrané fotky až po potvrzení', async () => {
+    const app = await start('galerie=hory');
+    clickPhoto('a');
+    clickPhoto('c');
+    confirmed = false;
+    query('[data-delete-photos]').click();
+    await app.whenIdle();
+    expect(calls).toHaveLength(1);
+    expect(selected()).toEqual(['a', 'c']);
+
+    confirmed = true;
+    press('[data-photo="b"] [data-handle]', 'Delete');
+    await vi.waitFor(() => expect(tiles()).toEqual(['b', 'd']));
+    expect(last()).toMatchObject({ method: 'DELETE', body: { ids: ['a', 'c'] } });
+    expect(questions).toEqual([
+      'Opravdu smazat: 2 fotografie?',
+      'Opravdu smazat: 2 fotografie?',
+    ]);
+  });
+
+  test('smaže galerii až po potvrzení a vrátí se na přehled', async () => {
+    await start('galerie=hory');
+    query('[data-delete-gallery]').click();
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll('[data-gallery]')).toHaveLength(1),
+    );
+    expect(calls.at(-1)).toMatchObject({
+      method: 'DELETE',
+      url: '/api/admin/galleries/hory',
+    });
+  });
+});
+
+describe('popis a náhled', () => {
+  test('v detailu lze popsat jednu fotku za druhou', async () => {
+    const app = await start('galerie=hory');
+    query('[data-photo="a"] [data-detail]').click();
+    type('[data-detail="caption"]', 'První');
+    query('dialog [data-next]').click();
+    type('[data-detail="alt"]', 'Druhá\nna dva řádky');
+    query('dialog [data-close]').click();
+    await app.whenIdle();
+
+    expect(document.querySelector('dialog')).toBeNull();
+    expect(galleries[0].photos[0].caption).toBe('První');
+    expect(galleries[0].photos[1].alt).toBe('Druhá na dva řádky');
+    expect(query<HTMLInputElement>('[data-photo="a"] [data-caption]').value).toBe(
+      'První',
+    );
+  });
+
+  test('náhled nejdřív uloží změny a otevře skutečnou stránku galerie', async () => {
+    await start('galerie=hory');
+    type('[name="title"]', 'Hory 2');
+    query('[data-preview]').click();
+    await vi.waitFor(() => query('dialog iframe'));
+    expect(galleries[0].title).toBe('Hory 2');
+    expect(query('dialog iframe').getAttribute('src')).toBe(
+      '/gallery?slug=hory&nahled=1',
+    );
+  });
+});
+
+describe('nahrávání', () => {
+  test('nahraje fotky jedním zápisem a rozepsané texty zachová', async () => {
     const app = await start('galerie=hory');
     type('[name="title"]', 'Rozepsaný název');
-
     await choose(app, ['1.jpg', 'telefon.heic', '2.jpg']);
 
     expect(calls.filter((call) => call.url === '/api/admin/uploads')).toHaveLength(4);
@@ -286,25 +518,31 @@ describe('administrace galerií', () => {
     expect(commits[0].body).toMatchObject({
       photos: [{ name: '1.jpg' }, { name: '2.jpg' }],
     });
-    expect(cards()).toEqual(['a', 'b', 'c', 'nova-1', 'nova-2']);
+    expect(tiles()).toEqual(['a', 'b', 'c', 'd', 'nova-1', 'nova-2']);
     expect(query<HTMLInputElement>('[name="title"]').value).toBe('Rozepsaný název');
     expect(query<HTMLImageElement>('[data-photo="nova-1"] img').src).toBe(
       'blob:nahled',
     );
     expect(status()).toContain('Přidáno: 2 fotografie');
     expect(status()).toContain('telefon.heic (nepodporovaný formát)');
+    expect(document.querySelector('[data-incoming]')).toBeNull();
   });
 
-  test('při nahrávání ukazuje točítko a rostoucí průběh', async () => {
-    const seen: Array<{ text: string; value: number; spinner: Element }> = [];
+  test('ukazuje točítko, rostoucí průběh a zástupce nahrávaných fotek', async () => {
+    const seen: Array<{
+      text: string;
+      value: number;
+      spinner: Element;
+      tiles: number;
+    }> = [];
     onPrepare = () =>
       seen.push({
         text: query('[data-progress-text]').textContent!,
         value: query<HTMLProgressElement>('progress').value,
-        spinner: query('.admin-status .admin-spinner'),
+        spinner: query('[data-admin-status] .admin-spinner'),
+        tiles: document.querySelectorAll('[data-incoming]').length,
       });
     const app = await start('galerie=hory');
-
     await choose(app, ['1.jpg', 'telefon.heic', '3.jpg']);
 
     expect(seen.map(({ text }) => text)).toEqual([
@@ -313,9 +551,30 @@ describe('administrace galerií', () => {
       'Zmenšuji 3 z 3: 3.jpg',
     ]);
     expect(seen.map(({ value }) => value)).toEqual([0, 2 / 7, 4 / 7]);
+    expect(seen.map((step) => step.tiles)).toEqual([3, 3, 2]);
     // Stejný prvek po celou dobu, jinak by se animace trhala.
     expect(new Set(seen.map(({ spinner }) => spinner)).size).toBe(1);
     expect(document.querySelector('[data-admin-status] progress')).toBeNull();
+  });
+
+  test('na fotky, které už v galerii jsou, se zeptá a umí je přeskočit', async () => {
+    const app = await start('galerie=hory');
+    confirmed = false;
+    await choose(app, ['a.jpg', 'nova.jpg', 'b.jpg']);
+    expect(questions).toEqual([
+      'Fotky se stejným názvem už v galerii jsou (2). Chcete je nahrát znovu?',
+    ]);
+    expect(calls.find((call) => call.url.endsWith('/photos'))!.body).toMatchObject({
+      photos: [{ name: 'nova.jpg' }],
+    });
+  });
+
+  test('nahrávání doběhne i po odchodu z galerie', async () => {
+    const app = await start('galerie=hory');
+    onPrepare = () => query('[data-back]')?.click();
+    await choose(app, ['1.jpg']);
+    expect(document.querySelectorAll('[data-gallery]')).toHaveLength(2);
+    expect(query('[data-gallery="hory"]').textContent).toContain('5 fotografií');
   });
 
   test('sleduje nasazení nahraných fotek, aniž by přerušila psaní', async () => {
@@ -336,65 +595,6 @@ describe('administrace galerií', () => {
     const count = calls.length;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls).toHaveLength(count);
-  });
-
-  test('smaže vybrané fotografie až po potvrzení', async () => {
-    const app = await start('galerie=hory');
-    expect(query('[data-delete-photos]').hidden).toBe(true);
-    query('[data-photo="a"] [data-select]').click();
-    query('[data-photo="c"] [data-select]').click();
-    confirmed = false;
-    const count = calls.length;
-    query('[data-delete-photos]').click();
-    expect(calls).toHaveLength(count);
-
-    confirmed = true;
-    query('[data-delete-photos]').click();
-    await app.whenIdle();
-    expect(last()).toMatchObject({ method: 'DELETE', body: { ids: ['a', 'c'] } });
-    expect(cards()).toEqual(['b']);
-  });
-
-  test('smaže galerii až po potvrzení a vrátí se na přehled', async () => {
-    const app = await start('galerie=hory');
-    query('[data-delete-gallery]').click();
-    await app.whenIdle();
-    expect(last()).toMatchObject({
-      method: 'DELETE',
-      url: '/api/admin/galleries/hory',
-    });
-    expect(document.querySelectorAll('[data-gallery]')).toHaveLength(1);
-  });
-
-  test('neuložené změny nezahodí bez potvrzení', async () => {
-    await start('galerie=hory');
-    type('[name="title"]', 'Rozepsaný');
-    confirmed = false;
-    query('.back-link').click();
-    expect(query<HTMLInputElement>('[name="title"]').value).toBe('Rozepsaný');
-    confirmed = true;
-    query('.back-link').click();
-    expect(document.querySelectorAll('[data-gallery]')).toHaveLength(2);
-  });
-
-  test('po vypršení přihlášení nechá úpravy na stránce', async () => {
-    const app = await start('galerie=hory');
-    type('[name="title"]', 'Rozepsaný');
-    failure = { url: 'galleries/hory', status: 401, error: 'Přihlášení vypršelo.' };
-    query('[data-save]').click();
-    await app.whenIdle();
-
-    expect(status()).toContain('Přihlášení vypršelo.');
-    expect(query<HTMLAnchorElement>('[data-admin-status] a').target).toBe('_blank');
-    expect(query<HTMLInputElement>('[name="title"]').value).toBe('Rozepsaný');
-    expect(query<HTMLButtonElement>('[data-save]').disabled).toBe(false);
-  });
-
-  test('názvy vkládá jako text, ne jako HTML', async () => {
-    galleries[0].title = '<img src=x onerror=alert(1)>';
-    await start();
-    expect(document.querySelector('[data-gallery="hory"] h2 img')).toBeNull();
-    expect(query('[data-gallery="hory"] h2').textContent).toBe(galleries[0].title);
   });
 });
 

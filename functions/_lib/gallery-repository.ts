@@ -175,9 +175,21 @@ export class GalleryRepository {
     });
   }
 
-  async getPublicGallery(folderKey: string): Promise<PublicGallery | null> {
+  getPublicGallery(folderKey: string): Promise<PublicGallery | null> {
+    return this.findGallery("WHERE status = 'published' AND folder_key = ?", folderKey);
+  }
+
+  /** Podoba na webu bez ohledu na stav; jen pro přihlášeného správce. */
+  getPreviewGallery(folderKey: string): Promise<PublicGallery | null> {
+    return this.findGallery('WHERE folder_key = ?', folderKey);
+  }
+
+  private async findGallery(
+    where: string,
+    folderKey: string,
+  ): Promise<PublicGallery | null> {
     const [galleries, photos] = await Promise.all([
-      this.galleryRows("WHERE status = 'published' AND folder_key = ?", folderKey),
+      this.galleryRows(where, folderKey),
       this.photoRows('WHERE ready = 1 AND folder_key = ?', folderKey),
     ]);
     return galleries[0] ? this.publicGallery(galleries[0], photos) : null;

@@ -13,6 +13,7 @@ import {
   onRequestDelete as deletePhotos,
   onRequestPost as addPhotos,
 } from '../functions/api/admin/galleries/[folderKey]/photos';
+import { onRequestGet as preview } from '../functions/api/admin/galleries/[folderKey]/preview';
 import { onRequestPost as pending } from '../functions/api/admin/pending';
 import { onRequestPost as upload } from '../functions/api/admin/uploads';
 import { onRequestGet as callback } from '../functions/api/auth/callback';
@@ -225,6 +226,7 @@ describe('ochrana administrace', () => {
     ['smazání galerie', deleteGallery, 'DELETE'],
     ['přidání fotek', addPhotos, 'POST'],
     ['smazání fotek', deletePhotos, 'DELETE'],
+    ['náhled', preview, 'GET'],
     ['nahrání', upload, 'POST'],
     ['kontrola nasazení', pending, 'POST'],
     ['odhlášení', logout, 'POST'],
@@ -438,6 +440,17 @@ describe('správa galerií', () => {
     expect(
       (saved.body.gallery as (typeof current)[0]).photos.map(({ id }) => id),
     ).toEqual(reversed.map(({ id }) => id));
+  });
+
+  test('náhled ukáže nepublikovanou galerii stejně jako web, prázdnou odmítne', async () => {
+    const key = 'ticha-setkani';
+    const published = await call(publicGallery, 'GET', '/x', { key });
+    database.sqlite.exec("UPDATE galleries SET status = 'draft'");
+    expect((await call(publicGallery, 'GET', '/x', { key })).status).toBe(404);
+    expect((await call(preview, 'GET', '/x', { key })).body).toEqual(published.body);
+
+    await call(createGallery, 'POST', '/x', { body: { title: 'Prázdná' } });
+    expect((await call(preview, 'GET', '/x', { key: 'prazdna' })).status).toBe(404);
   });
 
   test('uloží pořadí galerií a zastaralý seznam odmítne', async () => {
