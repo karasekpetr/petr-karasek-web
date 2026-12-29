@@ -257,7 +257,7 @@ img {
   line-height: 1.55;
 }
 
-/* Plné světlé tlačítko je čitelné na jakékoli fotografii. */
+/* Mléčné sklo: fotografie jím jemně prosvítá, text je čitelný na jakékoli. */
 .discover-link {
   display: flex;
   flex: 0 0 auto;
@@ -266,17 +266,13 @@ img {
   gap: 1.75rem;
   padding: 0.55rem 0.55rem 0.55rem 2.1rem;
   border-radius: 999px;
-  color: #2b2821;
-  background: linear-gradient(#f4f1e9, #e2dccf);
-  /* Světlá hrana, stín pod tlačítkem a jemná záře, která ho odděluje od tmavé fotky. */
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 70%),
-    0 0.4rem 1rem rgb(0 0 0 / 18%),
-    0 1.4rem 3.5rem rgb(0 0 0 / 38%),
-    0 0 3.5rem rgb(242 236 222 / 16%);
+  color: #1c1a16;
+  background: rgb(247 243 233 / 87%);
+  box-shadow: 0 1rem 3rem rgb(0 0 0 / 28%);
+  backdrop-filter: blur(14px) saturate(130%);
   transition:
-    box-shadow 400ms ease,
-    transform 400ms ease;
+    background 300ms ease,
+    transform 300ms ease;
 }
 
 .discover-link__label {
@@ -291,10 +287,7 @@ img {
   width: clamp(3.4rem, 4.2vw, 4.25rem);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: linear-gradient(#d3ccbc, #e6e0d3);
-  box-shadow:
-    inset 0 2px 6px rgb(70 60 40 / 22%),
-    0 1px 0 rgb(255 255 255 / 65%);
+  background: rgb(92 74 44 / 13%);
   place-items: center;
 }
 
@@ -309,12 +302,8 @@ img {
 
 .discover-link:hover,
 .discover-link:focus-visible {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 85%),
-    0 0.6rem 1.4rem rgb(0 0 0 / 20%),
-    0 2rem 4.5rem rgb(0 0 0 / 42%),
-    0 0 5rem rgb(242 236 222 / 30%);
-  transform: translateY(-3px);
+  background: rgb(250 247 239 / 96%);
+  transform: translateY(-2px);
 }
 
 .discover-link:hover .discover-link__arrow svg,
