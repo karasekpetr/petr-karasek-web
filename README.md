@@ -32,6 +32,13 @@ nahrané dřív ve větší velikosti převede `scripts/shrink-photos.mjs`.
 
 Koncepty skrývá jen web. Nasazený soubor otevře každý, kdo zná jeho přesnou adresu.
 
+## Texty stránek
+
+Texty stránky O mně a úvodní stránky se mění v administraci (Upravit texty). Seznam
+polí, původní znění a nejvyšší délky jsou ve `functions/_lib/site-texts.ts`, ve
+stránce je označuje atribut `data-text`. Databáze drží jen změněné texty a do stránky
+je vkládá server. Původní znění musí být stejné v HTML i v seznamu, hlídá to test.
+
 ## Prostředí a nasazení
 
 |              | Ostrý web                              | Testovací web                                |

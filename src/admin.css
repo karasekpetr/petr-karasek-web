@@ -50,7 +50,7 @@ html:has(dialog[open]) {
   margin-top: 2rem;
 }
 
-.admin-hero {
+.admin-setting {
   display: flex;
   align-items: center;
   margin-top: 2rem;
@@ -59,7 +59,7 @@ html:has(dialog[open]) {
   gap: 1.25rem;
 }
 
-.admin-hero img {
+.admin-setting img {
   width: 9rem;
   height: 5.5rem;
   flex: none;
@@ -67,16 +67,16 @@ html:has(dialog[open]) {
   object-fit: cover;
 }
 
-.admin-hero h2,
-.admin-hero p {
+.admin-setting h2,
+.admin-setting p {
   margin: 0;
 }
 
-.admin-hero h2 {
+.admin-setting h2 {
   font-size: 1rem;
 }
 
-.admin-hero p {
+.admin-setting p {
   margin-top: 0.3rem;
   color: var(--muted);
   font-size: 0.87rem;
@@ -238,6 +238,7 @@ html:has(dialog[open]) {
 }
 
 .admin-field textarea,
+.admin-texts__title input,
 .admin-album--new input {
   width: 100%;
   padding: 0.65rem 0.8rem;
@@ -249,6 +250,66 @@ html:has(dialog[open]) {
   font-size: 1rem;
   font-weight: 400;
   resize: vertical;
+}
+
+/* --- texty stránek --- */
+
+.admin-texts__page {
+  display: grid;
+  max-width: 48rem;
+  padding: 2.25rem 0;
+  gap: 1.5rem;
+}
+
+.admin-texts__page + .admin-texts__page {
+  border-top: 1px solid var(--line);
+}
+
+.admin-texts__page header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.admin-texts__page h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 2rem;
+  font-weight: 400;
+}
+
+.admin-texts__title {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #c9c7c0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  gap: 0.45rem;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+}
+
+.admin-texts__title legend {
+  margin-bottom: 0.45rem;
+  padding: 0;
+}
+
+.admin-texts__title small {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+  grid-column: 1 / -1;
+}
+
+.admin-texts__title input {
+  font-family: var(--serif);
+}
+
+.admin-field textarea {
+  line-height: 1.55;
 }
 
 /* --- zprávy a průběh --- */

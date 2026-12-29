@@ -8,6 +8,7 @@ export interface OverviewOptions {
   galleries: readonly AdminGallery[];
   heroPhotoId: string | null;
   onResetHero: () => void;
+  onTexts: () => void;
   onOpen: (folderKey: string) => void;
   onCreate: (title: string) => void;
   onOrder: (folderKeys: string[]) => void;
@@ -70,7 +71,7 @@ function heroSummary(options: OverviewOptions): HTMLElement | null {
   }
   return element(
     'section',
-    { className: 'admin-hero', dataset: { heroSummary: '' } },
+    { className: 'admin-setting', dataset: { heroSummary: '' } },
     shown ? element('img', { src: shown.thumbUrl, alt: '', loading: 'lazy' }) : null,
     element(
       'div',
@@ -148,5 +149,19 @@ export function renderOverview(options: OverviewOptions): HTMLElement {
         )
       : null,
     heroSummary(options),
+    element(
+      'section',
+      { className: 'admin-setting' },
+      element(
+        'div',
+        {},
+        element('h2', {}, 'Texty na webu'),
+        element('p', {}, 'Nadpisy a texty na stránce O mně a na úvodní stránce.'),
+        button('Upravit texty', options.onTexts, {
+          className: 'admin-textbutton',
+          dataset: { texts: '' },
+        }),
+      ),
+    ),
   );
 }

@@ -1,6 +1,14 @@
 import { type AdminApi, ApiError, type UploadedPhoto } from './admin-api';
 import { openPhotoDetail, openPreview } from './admin-dialogs';
-import { button, element, icon, spinner, syncChildren } from './admin-dom';
+import {
+  button,
+  element,
+  icon,
+  labelled,
+  showSaveState,
+  spinner,
+  syncChildren,
+} from './admin-dom';
 import type { PreparedImage } from './admin-images';
 import { makeSortable } from './admin-sortable';
 import type { AdminGallery, AdminPhoto, GalleryStatus } from './admin-types';
@@ -40,12 +48,6 @@ interface Incoming {
   root: HTMLElement;
   image: HTMLElement;
 }
-
-/** Ikona s popiskem; na úzkém displeji se popisek schová. */
-const labelled = (name: Parameters<typeof icon>[0], text: string) => [
-  icon(name),
-  element('span', {}, text),
-];
 
 const PHOTOS_PER_COMMIT = 40;
 const SAVE_DELAY_MS = 800;
@@ -131,7 +133,7 @@ export class GalleryEditor {
           : [item],
       onChange: () => this.takeOrderFromGrid(),
     });
-    this.showSaveState('saved');
+    showSaveState(this.saveState, 'saved');
     this.refresh();
   }
 
@@ -451,22 +453,9 @@ export class GalleryEditor {
 
   private changed(delay = SAVE_DELAY_MS): void {
     this.dirty = true;
-    this.showSaveState('saving');
+    showSaveState(this.saveState, 'saving');
     window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => void this.flush(), delay);
-  }
-
-  private showSaveState(state: 'saving' | 'saved' | 'failed' | 'untitled'): void {
-    this.saveState.disabled = state !== 'failed';
-    this.saveState.classList.toggle('is-failed', state === 'failed');
-    this.saveState.replaceChildren(
-      ...{
-        saving: [spinner(), 'Ukládám…'],
-        saved: [icon('check'), 'Uloženo'],
-        failed: ['Neuloženo – zkusit znovu'],
-        untitled: ['Zadejte název galerie'],
-      }[state],
-    );
   }
 
   /** Hned odešle neuložené změny. */
@@ -477,16 +466,16 @@ export class GalleryEditor {
       this.host.enqueue(async () => {
         if (!this.dirty) return;
         if (!this.draft.title.trim()) {
-          this.showSaveState('untitled');
+          showSaveState(this.saveState, 'untitled');
           return;
         }
         this.dirty = false;
         try {
           this.host.saved(await this.host.api.saveGallery(this.draft));
-          if (!this.dirty) this.showSaveState('saved');
+          if (!this.dirty) showSaveState(this.saveState, 'saved');
         } catch (error) {
           this.dirty = true;
-          this.showSaveState('failed');
+          showSaveState(this.saveState, 'failed');
           throw error;
         }
       }),

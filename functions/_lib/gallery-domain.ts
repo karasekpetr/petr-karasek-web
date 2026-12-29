@@ -1,5 +1,6 @@
 import { ApiError } from './errors';
 import type { ImageMimeType } from './image-info';
+import { isSiteTextKey, type SiteTexts, textRule } from './site-texts';
 
 export type GalleryStatus = 'draft' | 'published' | 'archived';
 
@@ -135,6 +136,26 @@ export function validateHeroPhoto(body: unknown): string | null {
     fail('Výběr fotografie do záhlaví má neplatný formát.');
   }
   return body.photoId;
+}
+
+/** Přijme jen změněné texty. Prázdný znamená návrat k původnímu znění. */
+export function validateSiteTexts(body: unknown): SiteTexts {
+  if (!isRecord(body) || !isRecord(body.texts)) {
+    fail('Texty stránek mají neplatný formát.');
+  }
+  const texts: SiteTexts = {};
+  for (const [key, value] of Object.entries(body.texts)) {
+    if (!isSiteTextKey(key)) fail('Tento text na webu není. Obnovte stránku.');
+    const { max, paragraphs } = textRule(key);
+    const clean =
+      typeof value !== 'string'
+        ? value
+        : paragraphs
+          ? value.replace(/\r\n?/g, '\n')
+          : value.replace(/\s+/g, ' ');
+    texts[key] = text(clean, 'Text', max);
+  }
+  return texts;
 }
 
 function isDimension(value: unknown): value is number {

@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type { AppEnvironment, PagesFunctionContext } from '../functions/_lib/pages';
 import { onRequestGet as catalog } from '../functions/api/admin/catalog';
 import { onRequestPut as saveHero } from '../functions/api/admin/hero';
+import { onRequestPut as saveTexts } from '../functions/api/admin/texts';
 import { onRequestPost as createGallery } from '../functions/api/admin/galleries/index';
 import { onRequestPut as saveOrder } from '../functions/api/admin/galleries/order';
 import {
@@ -20,6 +22,8 @@ import { onRequestPost as upload } from '../functions/api/admin/uploads';
 import { onRequestGet as callback } from '../functions/api/auth/callback';
 import { onRequestGet as login } from '../functions/api/auth/login';
 import { onRequestPost as logout } from '../functions/api/auth/logout';
+import { SITE_TEXTS } from '../functions/_lib/site-texts';
+import { onRequestGet as aboutPage } from '../functions/about';
 import { onRequestGet as galleryPage } from '../functions/gallery';
 import { onRequestGet as homePage } from '../functions/index';
 import { onRequestGet as publicGalleries } from '../functions/api/public/galleries';
@@ -239,6 +243,7 @@ describe('ochrana administrace', () => {
     ['pořadí', saveOrder, 'PUT'],
     ['uložení', saveGallery, 'PUT'],
     ['fotka v záhlaví', saveHero, 'PUT'],
+    ['texty stránek', saveTexts, 'PUT'],
     ['smazání galerie', deleteGallery, 'DELETE'],
     ['přidání fotek', addPhotos, 'POST'],
     ['smazání fotek', deletePhotos, 'DELETE'],
@@ -707,6 +712,127 @@ describe('náhled při sdílení', () => {
     expect(await html(galleryPage, '/gallery?slug=ticha-setkani')).toBe(original);
     database.sqlite.exec('DROP TABLE photos');
     expect(await html(homePage, '/')).toBe(original);
+  });
+});
+
+describe('texty stránek', () => {
+  const save = (texts: unknown) =>
+    call(saveTexts, 'PUT', '/api/admin/texts', { body: { texts } });
+  /** Texty tak, jak je dostane návštěvník; klíčem je atribut data-text. */
+  const shown = async (handler: Handler, path: string) => {
+    const page = (await call(handler, 'GET', path)).response;
+    const html = await page.text();
+    const places = html.matchAll(
+      /<(\w+)[^>]*\sdata-text="([^"]+)"[^>]*>([\s\S]*?)<\/\1>/g,
+    );
+    return {
+      html,
+      texts: Object.fromEntries(
+        [...places].map(([, , key, content]) => [
+          key,
+          content
+            .split('</p>')
+            .map((part) =>
+              part
+                .replace(/<[^>]*>/g, '')
+                .replace(/\s+/g, ' ')
+                .trim(),
+            )
+            .filter(Boolean)
+            .join('\n\n'),
+        ]),
+      ),
+    };
+  };
+
+  beforeEach(async () => {
+    env.ASSETS.fetch = async (request) => {
+      const name = new URL(request.url).pathname === '/' ? 'index' : 'about';
+      return new Response(readFileSync(`${name}.html`, 'utf8'));
+    };
+    await signIn();
+  });
+
+  test('stránky obsahují každý text a jeho původní znění se shoduje s administrací', async () => {
+    const pages = {
+      ...(await shown(homePage, '/')).texts,
+      ...(await shown(aboutPage, '/about')).texts,
+    };
+    expect(pages).toEqual(
+      Object.fromEntries(
+        Object.entries(SITE_TEXTS).map(([key, { original }]) => [key, original]),
+      ),
+    );
+    for (const { original, max } of Object.values(SITE_TEXTS)) {
+      expect(original.length).toBeLessThanOrEqual(max);
+    }
+  });
+
+  test('změněný text dostane návštěvník rovnou ve stránce i v náhledu pro sdílení', async () => {
+    const saved = await save({
+      'about-body': 'První.\r\n\r\nDruhý\nřádek.',
+      'about-title-3': ' Tvořím. ',
+      'home-lead': 'Hory\n a voda.',
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body.texts['about-title-3']).toEqual({
+      value: 'Tvořím.',
+      original: 'Fotografuji.',
+      max: 14,
+    });
+    expect((await call(catalog, 'GET', '/api/admin/catalog')).body.texts).toEqual(
+      saved.body.texts,
+    );
+
+    const about = await shown(aboutPage, '/about');
+    expect(about.html).toContain('<p>První.</p>\n<p>Druhý<br />řádek.</p></div>');
+    expect(about.texts['about-title-3']).toBe('Tvořím.');
+    expect(about.texts['about-title-1']).toBe('Dívám se.');
+    const home = await shown(homePage, '/');
+    expect(home.texts['home-lead']).toBe('Hory a voda.');
+    expect(home.html).toContain(
+      '<meta property="og:description" content="Hory a voda." />',
+    );
+  });
+
+  test('prázdný nebo původní text vrátí stránku do původní podoby', async () => {
+    const before = (await shown(aboutPage, '/about')).html;
+    await save({ 'about-title-1': 'Jinak.', 'about-lead': 'Jinak.' });
+    expect((await shown(aboutPage, '/about')).html).not.toBe(before);
+    await save({
+      'about-title-1': '  ',
+      'about-lead': SITE_TEXTS['about-lead'].original,
+    });
+    expect((await shown(aboutPage, '/about')).html).toBe(before);
+    expect(database.sqlite.prepare('SELECT * FROM site_texts').all()).toEqual([]);
+  });
+
+  test('nepustí do stránky HTML ani delší text, než na jaký je návrh', async () => {
+    await save({ 'home-title-1': '<b>$&"' });
+    const { html } = await shown(homePage, '/');
+    expect(html).toContain('data-text="home-title-1">&lt;b&gt;$&amp;&quot;</span>');
+
+    for (const texts of [
+      { 'home-title-1': 'Jedenáct zn' },
+      { 'home-title-1': 5 },
+      { neznamy: 'x' },
+      { __proto__: null, constructor: 'x' },
+      'text',
+    ]) {
+      expect((await save(texts)).status).toBe(400);
+    }
+    expect((await shown(homePage, '/')).html).toBe(html);
+  });
+
+  test('texty platí i na webu bez galerií a výpadek databáze ukáže původní', async () => {
+    const original = (await shown(homePage, '/')).texts;
+    await save({ 'home-title-1': 'Ticho.' });
+    database.sqlite.exec("UPDATE galleries SET status = 'draft'");
+    expect((await shown(homePage, '/')).texts['home-title-1']).toBe('Ticho.');
+
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    database.sqlite.exec('DROP TABLE site_texts');
+    expect((await shown(homePage, '/')).texts).toEqual(original);
   });
 });
 

@@ -191,8 +191,9 @@ export function openPhotoDetail(options: PhotoDetailOptions): void {
 }
 
 /** Skutečná veřejná stránka galerie v rámu, i když galerie ještě není na webu. */
-export function openPreview(address: string, note: string): void {
-  const frame = element('iframe', { src: address, title: 'Náhled galerie' });
+export function openPreview(address: string, note: string, what = 'galerie'): void {
+  const label = what === 'galerie' ? 'Náhled galerie' : 'Náhled stránky';
+  const frame = element('iframe', { src: address, title: label });
   const devices = ['Počítač', 'Telefon'].map((label, index) =>
     button(
       label,
@@ -203,14 +204,14 @@ export function openPreview(address: string, note: string): void {
       { ariaPressed: String(index === 0) },
     ),
   );
-  const dialog = openDialog('admin-dialog--preview', 'Náhled galerie', [
+  const dialog = openDialog('admin-dialog--preview', label, [
     element(
       'div',
       { className: 'admin-preview' },
       element(
         'div',
         { className: 'admin-preview__top' },
-        element('strong', {}, 'Takhle galerie vypadá na webu'),
+        element('strong', {}, `Takhle ${what} vypadá na webu`),
         element('span', { className: 'admin-hint' }, note),
         element('div', { className: 'admin-switch' }, ...devices),
         button(icon('close'), () => dialog.close(), {
