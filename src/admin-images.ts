@@ -1,4 +1,5 @@
 import { isTiff, tiffToPng } from './admin-tiff';
+import { FULL_SIZE, THUMB_SIZE } from './photo-sizes';
 
 export interface PreparedImage {
   full: Blob;
@@ -6,11 +7,6 @@ export interface PreparedImage {
   /** Rozměry původní fotografie. */
   original: { width: number; height: number };
 }
-
-/** Na monitor stačí, na velký tisk ne; víc by se dalo zneužít. */
-export const FULL_SIZE = 1600;
-/** Náhled na výšku je v mřížce stejně široký jako na šířku, potřebuje víc bodů. */
-export const THUMB_SIZE = { landscape: 800, portrait: 1000 };
 
 export function fitInside(
   width: number,
