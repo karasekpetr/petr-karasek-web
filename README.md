@@ -16,6 +16,8 @@ platební karty, proto nepoužívá R2 ani Cloudflare Zero Trust.
 
 1. Prohlížeč ji zmenší (nejvýš 1600 px, náhled 800–1000 px) a odstraní údaje EXIF
    včetně polohy. Originál se nikam neposílá.
+   TIFF (RGB nebo odstíny šedi, 8 nebo 16 bitů) převádí `src/admin-tiff.ts`, protože
+   ho většina prohlížečů neotevře.
 2. API uloží soubory jedním commitem do repozitáře `photos` a zapíše je do D1 jako
    čekající (`ready = 0`).
 3. Cloudflare nasadí repozitář `photos` jako Worker `uloziste-fotek`.

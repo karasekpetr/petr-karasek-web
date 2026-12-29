@@ -1,3 +1,5 @@
+import { isTiff, tiffToPng } from './admin-tiff';
+
 export interface PreparedImage {
   full: Blob;
   thumb: Blob;
@@ -57,17 +59,36 @@ async function compress(canvas: Canvas, quality: number): Promise<Blob> {
   return jpeg;
 }
 
-/** Zmenší fotografii a překódováním odstraní EXIF včetně polohy. */
-export async function prepareImage(file: Blob): Promise<PreparedImage> {
-  let bitmap: ImageBitmap;
+interface OpenedImage {
+  bitmap: ImageBitmap;
+  width: number;
+  height: number;
+}
+
+async function openImage(file: Blob): Promise<OpenedImage> {
   try {
-    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    return { bitmap, width: bitmap.width, height: bitmap.height };
   } catch {
-    throw new Error('tento formát prohlížeč neotevře, použijte JPEG, PNG nebo WebP');
+    if (!(await isTiff(file))) {
+      throw new Error(
+        'tento formát prohlížeč neotevře, použijte JPEG, PNG, WebP nebo TIFF',
+      );
+    }
   }
+  // Rezerva nad výslednou velikostí nechá poslední, jemné zmenšení na prohlížeči.
+  const { png, width, height } = await tiffToPng(file, FULL_SIZE * 1.5);
+  return { bitmap: await createImageBitmap(png), width, height };
+}
+
+/**
+ * Zmenší fotografii a překódováním odstraní EXIF včetně polohy. Na server jde jen
+ * výsledek, původní soubor počítač neopustí.
+ */
+export async function prepareImage(file: Blob): Promise<PreparedImage> {
+  const { bitmap, width, height } = await openImage(file);
   try {
     const full = draw(bitmap, FULL_SIZE);
-    const { width, height } = bitmap;
     const thumb = draw(
       full,
       width < height ? THUMB_SIZE.portrait : THUMB_SIZE.landscape,
