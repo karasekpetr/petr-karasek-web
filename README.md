@@ -49,7 +49,8 @@ Builds). Push do větve ho sestaví a nasadí:
 | `foto-devel`     | `devel`                     | `npm run build` | `npx wrangler deploy --env devel` |
 | `uloziste-fotek` | `main` (repozitář `photos`) | prázdný         | `npx wrangler deploy`             |
 
-Path je všude `/` a volba Enable Preview Builds vypnutá.
+Path je všude `/` a volba Enable Preview Builds vypnutá. Jestli se push nasadil, ukáže
+na GitHubu u commitu kontrola „Workers Builds: foto-devel“, u ostrého webu „foto“.
 
 **Migrace se nespouštějí automaticky**, protože výchozí token pro buildy nemá právo
 k D1. Novou migraci aplikujte před pushem kódu, který ji potřebuje:
