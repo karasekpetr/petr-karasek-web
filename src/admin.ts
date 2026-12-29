@@ -283,6 +283,7 @@ class AdminController implements AdminApp, EditorHost {
       this.content.replaceChildren(editor.root);
     } else this.renderOverview();
     document.documentElement.scrollTop = 0;
+    texts?.scrollTo(address.get('texty'));
   }
 
   private renderOverview(): void {
@@ -291,8 +292,9 @@ class AdminController implements AdminApp, EditorHost {
         galleries: this.galleries,
         heroPhotoId: this.heroPhotoId,
         onResetHero: () => this.setHero(null),
-        onTexts: () => {
-          window.location.hash = 'texty';
+        text: (key) => this.texts?.text(key) ?? '',
+        onTexts: (page) => {
+          window.location.hash = `texty=${page}`;
           this.openFromAddress();
         },
         onOpen: (folderKey) => this.open(folderKey),

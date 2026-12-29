@@ -547,7 +547,7 @@ describe('fotka v záhlaví webu', () => {
     query('[data-reset-hero]').click();
     await app.whenIdle();
     expect(heroPhotoId).toBeNull();
-    expect(summary().textContent).toContain('Automaticky');
+    expect(summary().textContent).toContain('úvodní fotka první galerie');
     expect(image()).toContain('/a-nahled');
   });
 
@@ -573,7 +573,9 @@ describe('fotka v záhlaví webu', () => {
     await app.whenIdle();
     window.location.hash = '';
     window.dispatchEvent(new Event('hashchange'));
-    expect(query('[data-hero-summary]').textContent).toContain('Automaticky');
+    expect(query('[data-hero-summary]').textContent).toContain(
+      'úvodní fotka první galerie',
+    );
   });
 });
 
@@ -582,7 +584,7 @@ describe('texty stránek', () => {
     texts['about-lead'].value = 'Upravený úvod.';
     await start();
     query('[data-texts]').click();
-    expect(window.location.hash).toBe('#texty');
+    expect(window.location.hash).toBe('#texty=uvod');
     const fields = [
       ...document.querySelectorAll<HTMLInputElement>('.admin-texts [name]'),
     ];
@@ -593,6 +595,34 @@ describe('texty stránek', () => {
     );
     query('[data-back]').click();
     query('.admin-overview');
+  });
+
+  test('texty jsou v přehledu nad galeriemi a ukazují současné znění', async () => {
+    const app = await start();
+    expect(
+      [...document.querySelectorAll('.admin-overview h1')].map(
+        (item) => item.textContent,
+      ),
+    ).toEqual(['Texty', 'Galerie']);
+    const card = (page: string) => query(`.admin-page-card[data-page="${page}"]`);
+    expect(card('uvod').textContent).toContain('Světlo.');
+
+    card('o-mne').querySelector<HTMLElement>('[data-texts]')!.click();
+    expect(window.location.hash).toBe('#texty=o-mne');
+    type('[name="about-title-1"]', 'Hledám.');
+    query('[data-back]').click();
+    await app.whenIdle();
+    expect(card('o-mne').textContent).toContain('Hledám.');
+    expect(card('o-mne').textContent).toContain(SITE_TEXTS['about-lead'].original);
+  });
+
+  test('přehled bez galerií nabídne texty i založení galerie', async () => {
+    galleries = [];
+    await start();
+    expect(query('[data-hero-summary]').querySelector('img')).toBeNull();
+    expect(query('[data-hero-summary]').textContent).toContain('až bude na webu');
+    expect(document.querySelectorAll('[data-texts]')).toHaveLength(2);
+    query('[data-create-gallery]');
   });
 
   test('uloží jen změněné texty, a to jedním požadavkem', async () => {

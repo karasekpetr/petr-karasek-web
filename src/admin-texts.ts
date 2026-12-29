@@ -5,11 +5,15 @@ import type { AdminText } from './admin-types';
 
 const SAVE_DELAY_MS = 800;
 
+/** Stránka s upravitelnými texty, tak jak je v adrese administrace. */
+export type TextPage = 'uvod' | 'o-mne';
+
 /** Obrazovka s texty stránky O mně a úvodní stránky. */
 export class TextsEditor {
   readonly root: HTMLElement;
   /** Neuložené texty podle klíče. */
   private readonly changes = new Map<string, string>();
+  private readonly controls = new Map<string, HTMLInputElement | HTMLTextAreaElement>();
   private saveTimer: number | undefined;
   private readonly saveState = button(null, () => void this.flush(), {
     className: 'admin-save',
@@ -26,42 +30,49 @@ export class TextsEditor {
       element(
         'div',
         { className: 'admin-bar' },
-        button(labelled('back', 'Galerie'), () => host.open(null), {
+        button(labelled('back', 'Přehled'), () => host.open(null), {
           className: 'admin-button admin-button--quiet',
           dataset: { back: '' },
         }),
         this.saveState,
       ),
-      this.page(
-        'O mně',
-        '/about',
-        this.title(
-          'about-title',
-          'Tři krátké řádky, prostřední je kurzívou. Do řádku se vejde 14 znaků.',
+      element('h1', {}, 'Texty'),
+      element(
+        'div',
+        { className: 'admin-texts__pages' },
+        this.page(
+          'uvod',
+          'Úvodní stránka',
+          '/',
+          this.title(
+            'home-title',
+            'Tři krátká slova, poslední je kurzívou. Do řádku se vejde 10 znaků, delší by zasahovala do fotografie.',
+          ),
+          field(
+            'Věta pod nadpisem',
+            this.area('home-lead', 2),
+            'Nejvýš 70 znaků, ať se úvod vejde na telefon.',
+          ),
+          field(
+            'Věta nad galeriemi',
+            this.area('home-galleries', 2),
+            'Nejvýš 160 znaků.',
+          ),
         ),
-        field('Úvodní odstavec', this.area('about-lead', 4)),
-        field(
-          'Další text',
-          this.area('about-body', 9),
-          'Odstavce oddělte prázdným řádkem.',
-        ),
-      ),
-      this.page(
-        'Úvodní stránka',
-        '/',
-        this.title(
-          'home-title',
-          'Tři krátká slova, poslední je kurzívou. Do řádku se vejde 10 znaků, delší by zasahovala do fotografie.',
-        ),
-        field(
-          'Věta pod nadpisem',
-          this.area('home-lead', 2),
-          'Nejvýš 70 znaků, ať se úvod vejde na telefon.',
-        ),
-        field(
-          'Věta nad galeriemi',
-          this.area('home-galleries', 2),
-          'Nejvýš 160 znaků.',
+        this.page(
+          'o-mne',
+          'O mně',
+          '/about',
+          this.title(
+            'about-title',
+            'Tři krátké řádky, prostřední je kurzívou. Do řádku se vejde 14 znaků.',
+          ),
+          field('Úvodní odstavec', this.area('about-lead', 4)),
+          field(
+            'Další text',
+            this.area('about-body', 9),
+            'Odstavce oddělte prázdným řádkem.',
+          ),
         ),
       ),
       element(
@@ -77,10 +88,29 @@ export class TextsEditor {
     return this.changes.size > 0;
   }
 
-  private page(name: string, address: string, ...fields: HTMLElement[]): HTMLElement {
+  /** Text, který je po uložení na webu. */
+  text(key: string): string {
+    return this.controls.get(key)?.value.trim() || this.texts[key].original;
+  }
+
+  /** Na úzkém displeji jsou stránky pod sebou, proto k té druhé posune. */
+  scrollTo(page: string | null): void {
+    const [first, ...others] = this.root.querySelectorAll<HTMLElement>('[data-page]');
+    const target = others.find((section) => section.dataset.page === page);
+    if (target && target.offsetTop > first.offsetTop) {
+      target.scrollIntoView({ behavior: 'instant' });
+    }
+  }
+
+  private page(
+    page: TextPage,
+    name: string,
+    address: string,
+    ...fields: HTMLElement[]
+  ): HTMLElement {
     return element(
       'section',
-      { className: 'admin-texts__page' },
+      { className: 'admin-texts__page', dataset: { page } },
       element(
         'header',
         {},
@@ -122,6 +152,7 @@ export class TextsEditor {
     key: string,
   ): T {
     const { value, original, max } = this.texts[key];
+    this.controls.set(key, control);
     control.name = key;
     control.value = value;
     control.maxLength = max;
