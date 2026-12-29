@@ -1,5 +1,9 @@
 import { formatPhotoCount } from './format';
-import { type PublicGallery, parsePublicGalleries } from './gallery-types';
+import {
+  type PublicGallery,
+  type PublicPhoto,
+  parsePublicGalleries,
+} from './gallery-types';
 import { mountJustifiedGrid } from './justified-grid';
 import './styles.css';
 
@@ -22,6 +26,25 @@ function renderNavigationMessage(
   container.replaceChildren(paragraph);
 }
 
+/**
+ * Karta má jen mírně jiný poměr stran než fotografie. Na úzkou by se nevešel název,
+ * z panoramatu by zbyl proužek.
+ */
+function cardRatio({ width, height }: PublicPhoto): number {
+  return Math.min(2, Math.max(1, width / height));
+}
+
+/** Úvodní fotka první galerie v záhlaví; dokud se nenačte, zůstává původní vzhled. */
+export function renderHeroPhoto(root: Document, items: PublicGallery[]): void {
+  const image = root.querySelector<HTMLImageElement>('[data-hero-photo]');
+  if (!image || items.length === 0) return;
+  image.onload = () => {
+    image.hidden = false;
+    image.closest('.home-hero')?.classList.add('home-hero--photo');
+  };
+  image.src = items[0].cover.url;
+}
+
 export function renderGalleryNavigation(root: Document, items: PublicGallery[]): void {
   const container = root.querySelector<HTMLElement>('[data-gallery-navigation]');
   if (!container) return;
@@ -37,8 +60,8 @@ export function renderGalleryNavigation(root: Document, items: PublicGallery[]):
     link.className = 'gallery-card';
     link.dataset.galleryCard = '';
     link.dataset.layoutId = gallery.folderKey;
-    link.dataset.width = String(gallery.cover.width);
-    link.dataset.height = String(gallery.cover.height);
+    link.dataset.width = String(cardRatio(gallery.cover));
+    link.dataset.height = '1';
     link.href = `/gallery?slug=${encodeURIComponent(gallery.folderKey)}`;
 
     const image = root.createElement('img');
@@ -95,6 +118,7 @@ export async function loadHomePage(
 async function startHomePage(): Promise<void> {
   const galleries = await loadHomePage(document);
   if (!galleries) return;
+  renderHeroPhoto(document, galleries);
   const grid = document.querySelector<HTMLElement>('[data-gallery-navigation]');
   if (grid) {
     mountJustifiedGrid(grid, '[data-gallery-card]', {

@@ -14,7 +14,7 @@ platební karty, proto nepoužívá R2 ani Cloudflare Zero Trust.
 
 ## Jak se fotografie dostane na web
 
-1. Prohlížeč ji zmenší (nejvýš 2560 px a náhled 1280 px) a odstraní údaje EXIF
+1. Prohlížeč ji zmenší (nejvýš 1600 px, náhled 800–1000 px) a odstraní údaje EXIF
    včetně polohy. Originál se nikam neposílá.
 2. API uloží soubory jedním commitem do repozitáře `photos` a zapíše je do D1 jako
    čekající (`ready = 0`).
@@ -24,6 +24,9 @@ platební karty, proto nepoužívá R2 ani Cloudflare Zero Trust.
 Veřejný web tak nikdy neukáže fotografii, která je jen v databázi, nebo jen v Gitu.
 Ověření spouští otevřená administrace i běžná návštěva webu. Samotný push do
 `photos` web nezmění; soubory tam proto nepřidávejte ani nemažte ručně.
+
+Velikost 1600 px stačí na běžný monitor, ale ne na kvalitní velký tisk. Fotografie
+nahrané dřív ve větší velikosti převede `scripts/shrink-photos.mjs`.
 
 Koncepty skrývá jen web. Nasazený soubor otevře každý, kdo zná jeho přesnou adresu.
 
@@ -50,6 +53,13 @@ Builds). Push do větve ho sestaví a nasadí:
 | `uloziste-fotek` | `main` (repozitář `photos`) | prázdný         | `npx wrangler deploy`             |
 
 Path je všude `/` a volba Enable Preview Builds vypnutá.
+
+### Větve a verze
+
+1. Změna vzniká ve vlastní větvi, hotová se sloučí do `devel` a vyzkouší na testovacím
+   webu.
+2. Schválená verze se sloučí z `devel` do `main`, tím se nasadí ostrý web.
+3. Commit na `main` dostane tag `vX.Y.Z`. První funkční verze je `v1.0.0`.
 
 **Migrace se nespouštějí automaticky**, protože výchozí token pro buildy nemá právo
 k D1. Novou migraci aplikujte před pushem kódu, který ji potřebuje:

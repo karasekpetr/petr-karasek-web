@@ -1,10 +1,14 @@
 export interface PreparedImage {
   full: Blob;
   thumb: Blob;
+  /** Rozměry původní fotografie. */
+  original: { width: number; height: number };
 }
 
-const FULL_SIZE = 2560;
-const THUMB_SIZE = 1280;
+/** Na monitor stačí, na velký tisk ne; víc by se dalo zneužít. */
+export const FULL_SIZE = 1600;
+/** Náhled na výšku je v mřížce stejně široký jako na šířku, potřebuje víc bodů. */
+export const THUMB_SIZE = { landscape: 800, portrait: 1000 };
 
 export function fitInside(
   width: number,
@@ -63,8 +67,16 @@ export async function prepareImage(file: Blob): Promise<PreparedImage> {
   }
   try {
     const full = draw(bitmap, FULL_SIZE);
-    const thumb = draw(full, THUMB_SIZE);
-    return { full: await compress(full, 0.86), thumb: await compress(thumb, 0.8) };
+    const { width, height } = bitmap;
+    const thumb = draw(
+      full,
+      width < height ? THUMB_SIZE.portrait : THUMB_SIZE.landscape,
+    );
+    return {
+      full: await compress(full, 0.8),
+      thumb: await compress(thumb, 0.75),
+      original: { width, height },
+    };
   } finally {
     bitmap.close();
   }

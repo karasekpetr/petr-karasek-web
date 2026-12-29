@@ -1,5 +1,9 @@
 import { formatPhotoCount } from './format';
-import { type PublicGallery, parsePublicGallery } from './gallery-types';
+import {
+  type PublicGallery,
+  parsePublicGalleries,
+  parsePublicGallery,
+} from './gallery-types';
 import { mountJustifiedGrid } from './justified-grid';
 import { mountLightbox } from './lightbox';
 import './styles.css';
@@ -144,6 +148,40 @@ export async function loadGalleryPage(
   }
 }
 
+/** Odkaz na další galerii v pořadí z úvodní stránky, za poslední následuje první. */
+export async function loadNextGallery(
+  root: Document,
+  folderKey: string,
+  request: RequestFunction = fetch,
+): Promise<void> {
+  const container = root.querySelector<HTMLElement>('[data-next-gallery]');
+  if (!container) return;
+  try {
+    const response = await request('/api/public/galleries');
+    if (!response.ok) return;
+    const galleries = parsePublicGalleries(await response.json());
+    const index = galleries.findIndex((gallery) => gallery.folderKey === folderKey);
+    if (index < 0 || galleries.length < 2) return;
+    const next = galleries[(index + 1) % galleries.length];
+    const link = root.createElement('a');
+    link.className = 'next-gallery';
+    link.href = `/gallery?slug=${encodeURIComponent(next.folderKey)}`;
+    const eyebrow = root.createElement('span');
+    eyebrow.className = 'eyebrow';
+    eyebrow.textContent = 'Další galerie';
+    const title = root.createElement('strong');
+    title.textContent = next.title;
+    const arrow = root.createElement('span');
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.textContent = '→';
+    link.append(eyebrow, title, arrow);
+    container.replaceChildren(link);
+    container.hidden = false;
+  } catch {
+    // Bez odkazu se stránka obejde, zpět vede i menu.
+  }
+}
+
 async function startGalleryPage(): Promise<void> {
   const parameters = new URLSearchParams(window.location.search);
   // Náhled z administrace; bez přihlášení správce ho server odmítne.
@@ -166,6 +204,7 @@ async function startGalleryPage(): Promise<void> {
     });
   }
   mountLightbox(document, gallery.photos);
+  if (!preview) await loadNextGallery(document, folderKey);
 }
 
 if (document.querySelector('[data-gallery-page]')) void startGalleryPage();

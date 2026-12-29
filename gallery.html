@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Fotografická série Petra Karáska." />
     <meta name="theme-color" content="#0b0b0a" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Galerie — Petr Karásek</title>
     <script type="module" src="/src/gallery-page.ts"></script>
   </head>
@@ -28,10 +30,11 @@
         data-photo-grid
         aria-label="Fotografie v galerii"
       ></section>
+      <nav data-next-gallery aria-label="Další galerie" hidden></nav>
     </main>
 
     <footer class="site-footer">
-      <span>© 2026 Petr Karásek</span>
+      <span>© 2026 Petr Karásek · Všechna práva vyhrazena</span>
       <a href="index.html#galerie">Všechny galerie <span aria-hidden="true">↗</span></a>
     </footer>
 
@@ -57,9 +60,10 @@
         ←
       </button>
       <figure class="lightbox__figure">
-        <img data-lightbox-image src="" alt="" />
+        <div class="lightbox__stage"><img data-lightbox-image alt="" /></div>
         <figcaption data-lightbox-caption></figcaption>
       </figure>
+      <p class="lightbox__counter" data-lightbox-counter></p>
       <button
         class="lightbox__navigation lightbox__navigation--next"
         type="button"

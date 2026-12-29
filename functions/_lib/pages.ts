@@ -6,6 +6,8 @@ import { findSession, readCookie, SESSION_COOKIE } from './session';
 
 export interface AppEnvironment {
   DB: D1Database;
+  /** Sestavené stránky webu. */
+  ASSETS: { fetch(request: Request): Promise<Response> };
   PHOTOS_BASE_URL: string;
   PHOTOS_REPOSITORY: string;
   /** Složka prostředí ve společném úložišti; ostrý web ji má prázdnou. */

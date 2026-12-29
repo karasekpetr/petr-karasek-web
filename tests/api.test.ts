@@ -19,6 +19,8 @@ import { onRequestPost as upload } from '../functions/api/admin/uploads';
 import { onRequestGet as callback } from '../functions/api/auth/callback';
 import { onRequestGet as login } from '../functions/api/auth/login';
 import { onRequestPost as logout } from '../functions/api/auth/logout';
+import { onRequestGet as galleryPage } from '../functions/gallery';
+import { onRequestGet as homePage } from '../functions/index';
 import { onRequestGet as publicGalleries } from '../functions/api/public/galleries';
 import { onRequestGet as publicGallery } from '../functions/api/public/galleries/[folderKey]';
 import { FakeGitHub } from './helpers/fake-github';
@@ -34,6 +36,7 @@ type Body = Record<string, never>;
 let database: SqliteD1;
 let github: FakeGitHub;
 let deployed: Set<string>;
+let assetRequests: Request[];
 let env: AppEnvironment;
 let cookie: string;
 
@@ -41,9 +44,19 @@ beforeEach(() => {
   database = new SqliteD1();
   github = new FakeGitHub({ 'README.md': 'x' });
   deployed = new Set();
+  assetRequests = [];
   cookie = '';
   env = {
     DB: database,
+    ASSETS: {
+      fetch: async (request) => {
+        assetRequests.push(request);
+        return new Response(
+          '<html><head><title>Původní</title></head><body>Stránka</body></html>',
+          { headers: { 'Content-Type': 'text/html' } },
+        );
+      },
+    },
     PHOTOS_BASE_URL: PHOTOS,
     PHOTOS_REPOSITORY: 'karasekpetr/photos',
     PHOTOS_FOLDER: '',
@@ -569,6 +582,52 @@ describe('testovací web', () => {
 
     expect((await call(deleteGallery, 'DELETE', '/x', { key })).status).toBe(200);
     expect(github.files).toEqual(production);
+  });
+});
+
+describe('náhled při sdílení', () => {
+  const html = async (handler: Handler, path: string) => {
+    const { response } = await call(handler, 'GET', path, {
+      headers: { 'If-None-Match': '"stary"' },
+    });
+    return response.text();
+  };
+
+  test('úvodní stránka i galerie dostanou název a obrázek', async () => {
+    const home = await html(homePage, '/');
+    expect(home).toContain('<title>Petr Karásek — Fotografické portfolio</title>');
+    expect(home).toMatch(
+      /<meta property="og:image" content="https:\/\/photos\.example\/toulky-krajinou\/[0-9a-f]+\.webp" \/>/,
+    );
+    expect(home).toContain('<link rel="preload" as="image"');
+    expect(home).toContain('Stránka');
+
+    const gallery = await html(galleryPage, '/gallery?slug=ticha-setkani');
+    expect(gallery).toContain('<title>Tichá setkání — Petr Karásek</title>');
+    expect(gallery).toContain('Portréty tvorů');
+    // Stránka bez údajů nesmí přijít jako nezměněná (304).
+    expect(assetRequests.every((item) => !item.headers.has('If-None-Match'))).toBe(
+      true,
+    );
+  });
+
+  test('text z databáze nemůže do stránky vložit HTML', async () => {
+    database.sqlite.exec(
+      `UPDATE galleries SET title = '</title><script>alert("x")</script>', introduction = '"><b>$&'`,
+    );
+    const page = await html(galleryPage, '/gallery?slug=ticha-setkani');
+    expect(page).not.toContain('<script>');
+    expect(page).toContain('content="&quot;&gt;&lt;b&gt;$&amp;"');
+  });
+
+  test('neznámá nebo skrytá galerie a výpadek databáze vrátí původní stránku', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const original = await html(galleryPage, '/gallery?slug=neni');
+    expect(original).toContain('<title>Původní</title>');
+    database.sqlite.exec("UPDATE galleries SET status = 'draft'");
+    expect(await html(galleryPage, '/gallery?slug=ticha-setkani')).toBe(original);
+    database.sqlite.exec('DROP TABLE photos');
+    expect(await html(homePage, '/')).toBe(original);
   });
 });
 
