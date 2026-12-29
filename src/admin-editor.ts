@@ -196,7 +196,7 @@ export class GalleryEditor {
     const published = draft.status === 'published';
     const empty = draft.photos.length === 0;
     this.bar.replaceChildren(
-      button(labelled('back', 'Galerie'), () => this.host.open(null), {
+      button(labelled('back', 'Přehled'), () => this.host.open(null), {
         className: 'admin-button admin-button--quiet',
         dataset: { back: '' },
       }),
