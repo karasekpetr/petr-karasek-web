@@ -5,10 +5,21 @@
   // Soubor vzniká při `npm run build` kompilací adresáře functions/.
   "main": "./build/worker/index.js",
   "compatibility_date": "2026-08-16",
+  // Dovolí ověřit nasazení fotek na sousedním Workeru uloziste-fotek (jinak chyba 1042).
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
+  },
+  "vars": {
+    // Číselná ID GitHub účtů s přístupem do administrace, oddělená čárkou.
+    // 317576785 = karasekpetr; ID zjistíte na https://api.github.com/users/<jméno>
+    "ADMIN_GITHUB_IDS": "317576785",
+    "PHOTOS_REPOSITORY": "karasekpetr/photos",
+    "PHOTOS_BASE_URL": "https://uloziste-fotek.petrkarasek.workers.dev",
+    // Ostrý web ukládá do kořene úložiště, testovací do vlastní složky.
+    "PHOTOS_FOLDER": "",
   },
   "d1_databases": [
     {
@@ -18,4 +29,25 @@
       "migrations_dir": "migrations",
     },
   ],
+  // Testovací web: vlastní databáze a vlastní složka ve společném úložišti fotek.
+  "env": {
+    "devel": {
+      "name": "foto-devel",
+      "vars": {
+        "ENVIRONMENT": "devel",
+        "ADMIN_GITHUB_IDS": "317576785",
+        "PHOTOS_REPOSITORY": "karasekpetr/photos",
+        "PHOTOS_BASE_URL": "https://uloziste-fotek.petrkarasek.workers.dev",
+        "PHOTOS_FOLDER": "devel",
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "petr-karasek-gallery-devel",
+          "database_id": "caab7f36-5d3d-4e43-9aa8-b483845666f9",
+          "migrations_dir": "migrations",
+        },
+      ],
+    },
+  },
 }

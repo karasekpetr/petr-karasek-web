@@ -1,15 +1,7 @@
-import {
-  authenticateAdmin,
-  jsonResponse,
-  type PagesFunctionContext,
-  repositoryFor,
-  withApiErrors,
-} from '../../_lib/pages';
+import { adminHandler, repositoryFor } from '../../_lib/pages';
 
-export function onRequestGet(context: PagesFunctionContext): Promise<Response> {
-  return withApiErrors(async () => {
-    await authenticateAdmin(context);
-    const galleries = await repositoryFor(context.env).getAdminCatalog();
-    return jsonResponse({ galleries });
-  });
-}
+export const onRequestGet = adminHandler(async ({ env }, identity) => ({
+  login: identity.login,
+  testing: env.ENVIRONMENT === 'devel',
+  galleries: await repositoryFor(env).getAdminCatalog(),
+}));

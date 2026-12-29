@@ -1,43 +1,84 @@
 # Petr Karásek — fotografické portfolio
 
-České fotografické portfolio s veřejnými galeriemi a chráněnou administrací
-metadat. Vite vytváří statický web, Cloudflare Worker poskytuje API a
-Cloudflare D1 ukládá pouze názvy, úvody, alternativní texty, popisky, pořadí,
-náhledy a stav publikace. Samotné fotografie zůstávají statickými soubory v
-Git repozitáři.
+České fotografické portfolio s veřejnými galeriemi a administrací, ve které se
+nahrávají fotografie a upravují galerie. Projekt používá jen služby dostupné bez
+platební karty, proto nepoužívá R2 ani Cloudflare Zero Trust.
 
-## Fotografie a generovaný manifest
+| Část                       | Kde je                                     |
+| -------------------------- | ------------------------------------------ |
+| web a API                  | Cloudflare Worker `foto`, tento repozitář  |
+| texty, pořadí, stav        | databáze Cloudflare D1                     |
+| soubory fotografií         | privátní repozitář `karasekpetr/photos`    |
+| zveřejnění fotografií      | Cloudflare Worker `uloziste-fotek` nad ním |
+| přihlášení do administrace | účet na GitHubu ze seznamu povolených      |
 
-Každá galerie má vlastní složku `public/galleries/<folder-key>/`. Klíč složky a
-název souboru tvoří neměnnou identitu fotografie v D1. Po prvním přidání proto
-složku ani soubor nepřejmenovávejte a nepřesouvejte; změna by vytvořila novou
-identitu a původní metadata by zůstala zastaralá. Administrace soubory
-nenahrává, nemaže ani nepřejmenovává.
+## Jak se fotografie dostane na web
 
-Podporované formáty jsou JPEG (`.jpg`, `.jpeg`), PNG (`.png`) a WebP (`.webp`).
-Postup přidání galerie nebo fotografie:
+1. Prohlížeč ji zmenší (nejvýš 2560 px a náhled 1280 px) a odstraní údaje EXIF
+   včetně polohy. Originál se nikam neposílá.
+2. API uloží soubory jedním commitem do repozitáře `photos` a zapíše je do D1 jako
+   čekající (`ready = 0`).
+3. Cloudflare nasadí repozitář `photos` jako Worker `uloziste-fotek`.
+4. API ověří, že jsou velká verze i náhled dostupné, a teprve pak fotografii ukáže.
 
-1. Přidejte optimalizovaný obrázek do odpovídající složky v `public/galleries/`.
-2. Spusťte `npm run generate:gallery-manifest` a zkontrolujte detekované rozměry.
-3. Commitněte obrázek i aktualizovaný `src/generated/gallery-manifest.ts`.
-4. Po nasazení doplňte metadata v `/admin` a galerii teprve potom publikujte.
+Veřejný web tak nikdy neukáže fotografii, která je jen v databázi, nebo jen v Gitu.
+Ověření spouští otevřená administrace i běžná návštěva webu. Samotný push do
+`photos` web nezmění; soubory tam proto nepřidávejte ani nemažte ručně.
 
-Generovaný manifest neupravujte ručně. Spouští se automaticky před vývojem,
-testy i buildem. Výchozí katalog obsahuje dvě galerie a pět unikátních
-fotografií.
+Koncepty skrývá jen web. Nasazený soubor otevře každý, kdo zná jeho přesnou adresu.
 
-Když soubor z Git repozitáře zmizí, administrace jeho metadata označí jako
-zastaralá. Běžné uložení je zachová. Trvalé odstranění vyžaduje zaškrtnout
-samostatnou volbu v administraci a následně potvrdit varovný dialog; API bez
-explicitního příznaku žádná chybějící metadata nemaže.
+## Prostředí a nasazení
 
-> Statické URL pod `/galleries/` zůstávají veřejné a lze je otevřít i tehdy,
-> když je galerie ve stavu `draft` nebo `archived`. Stav galerie skryje pouze
-> metadata z veřejného API. Důvěrné fotografie nikdy necommitujte.
+|              | Ostrý web                              | Testovací web                                |
+| ------------ | -------------------------------------- | -------------------------------------------- |
+| větev        | `main`                                 | `devel`                                      |
+| adresa       | <https://foto.petrkarasek.workers.dev> | <https://foto-devel.petrkarasek.workers.dev> |
+| Worker       | `foto`                                 | `foto-devel`                                 |
+| databáze     | `petr-karasek-gallery`                 | `petr-karasek-gallery-devel`                 |
+| složka fotek | kořen `public/`                        | `public/devel/`                              |
+
+Úložiště fotek <https://uloziste-fotek.petrkarasek.workers.dev> je společné. Testovací
+web nahrává jen do své složky a soubory mimo ni nikdy nesmaže.
+
+Každý Worker je v Cloudflare připojený ke svému repozitáři a větvi (Settings →
+Builds). Push do větve ho sestaví a nasadí:
+
+| Worker           | Production branch           | Build command   | Deploy command                    |
+| ---------------- | --------------------------- | --------------- | --------------------------------- |
+| `foto`           | `main`                      | `npm run build` | `npx wrangler deploy`             |
+| `foto-devel`     | `devel`                     | `npm run build` | `npx wrangler deploy --env devel` |
+| `uloziste-fotek` | `main` (repozitář `photos`) | prázdný         | `npx wrangler deploy`             |
+
+Path je všude `/` a volba Enable Preview Builds vypnutá.
+
+**Migrace se nespouštějí automaticky**, protože výchozí token pro buildy nemá právo
+k D1. Novou migraci aplikujte před pushem kódu, který ji potřebuje:
+`npm run d1:migrate:devel`, po vyzkoušení `npm run d1:migrate:remote`.
+
+## Přihlášení do administrace
+
+Přihlašuje se přes GitHub App nainstalovanou jen na repozitář `photos` s právem
+Contents: Read and write. V aplikaci musí být obě návratové adresy:
+
+- `https://foto.petrkarasek.workers.dev/api/auth/callback`
+- `https://foto-devel.petrkarasek.workers.dev/api/auth/callback`
+
+`GITHUB_CLIENT_ID` patří do `vars` ve `wrangler.jsonc`. Tajný klíč se zadává jen
+interaktivně a nikdy nepatří do Gitu:
+
+```sh
+npx wrangler secret put GITHUB_CLIENT_SECRET --env=""
+npx wrangler secret put GITHUB_CLIENT_SECRET --env devel
+```
+
+Přístup mají účty, jejichž číselné ID je v `ADMIN_GITHUB_IDS`. ID zjistíte na
+`https://api.github.com/users/<jméno>`. Další účet potřebuje i právo zápisu do
+repozitáře `photos`. Přihlášení platí nejvýš 8 hodin a odebrání ID ho ukončí hned po
+nasazení.
 
 ## Lokální vývoj
 
-Projekt vyžaduje Node.js 22 nebo novější.
+Projekt vyžaduje Node.js 22.13 nebo novější.
 
 ```sh
 npm install
@@ -46,55 +87,16 @@ npm run d1:migrate:local
 npm run dev
 ```
 
-Na Windows PowerShell lze místo `cp` použít
-`Copy-Item .dev.vars.example .dev.vars`. Pro lokální administraci nastavte v
-gitignorovaném `.dev.vars` hodnoty `ENVIRONMENT=local` a
-`LOCAL_AUTH_BYPASS=true`. Bypass funguje pouze při přesné kombinaci těchto dvou
-hodnot. Do produkce je nikdy nenastavujte a do repozitáře nepatří žádné tajné
-údaje.
+V PowerShellu použijte místo `cp` příkaz `Copy-Item`. S `LOCAL_AUTH_BYPASS=true` v
+`.dev.vars` se administrace otevře bez přihlášení a lze upravovat texty; nahrávání
+fotografií vyžaduje přihlášení. Volba funguje jen spolu s `ENVIRONMENT=local`.
+Lokální databáze je v gitignorovaném adresáři `.wrangler/`.
 
-`npm run dev` vytvoří aktuální build a spustí nad ním `wrangler dev` včetně API a
-bindingu `DB`. Lokální D1 se ukládá do gitignorovaného adresáře `.wrangler/` a je
-oddělená od produkční databáze.
+## Příkazy
 
-## Kontroly a pomocné příkazy
-
-- `npm test` spustí unit a integrační testy bez produkčních Cloudflare zdrojů.
-- `npm run lint` ověří TypeScript, JavaScript a formátování.
-- `npm run build` provede typovou kontrolu, vytvoří web v `dist/` a zkompiluje API
-  z `functions/` do `build/worker/`.
-- `npm run build:worker` zkompiluje samotné API.
-- `npm run d1:migrate:local` aplikuje migrace do lokální D1.
-- `npm run d1:migrate:remote` aplikuje migrace do produkční D1.
-- `npm run deploy` sestaví projekt a nasadí ho ručně, mimo automatický build.
-
-## Nasazení na Cloudflare Workers
-
-Web běží jako Worker `foto` na <https://foto.petrkarasek.workers.dev>. Statické
-soubory z `dist/` obsluhuje Workers Static Assets, ostatní požadavky zpracuje
-zkompilované API. Konfigurace je ve `wrangler.jsonc`; `name` musí odpovídat názvu
-projektu v Cloudflare.
-
-Projekt je připojený ke GitHub repozitáři s tímto nastavením:
-
-- produkční větev: `main`,
-- build command: `npm run build`,
-- deploy command: `npx wrangler deploy`,
-- path: `/`.
-
-Push do `main` web automaticky sestaví a nasadí. Migrace se automaticky
-nespouštějí: novou migraci aplikujte příkazem `npm run d1:migrate:remote` před
-nasazením kódu, který ji potřebuje.
-
-Produkční databáze D1 se jmenuje `petr-karasek-gallery` a je připojená jako `DB`.
-Ukládá jen metadata, žádný obrázek se do ní neukládá. Projekt používá pouze
-služby Cloudflare dostupné bez platební karty, proto nepoužívá R2 ani Zero Trust.
-
-## Ochrana administrace
-
-Administrace je na produkci zatím zamčená: každý požadavek na `/api/admin/*` bez
-platného přihlášení vrací 401. Stránka `/admin` se zobrazí, ale nenačte žádná data.
-
-Současný kód ověřuje JWT z Cloudflare Access (`ACCESS_TEAM_DOMAIN` a
-`ACCESS_AUD`), který na produkci není nastavený. Nahradí ho přihlášení přes GitHub
-omezené na seznam povolených účtů.
+- `npm test` spustí testy; nepotřebují Cloudflare ani GitHub.
+- `npm run lint` ověří kód a formátování.
+- `npm run build` zkontroluje typy, vytvoří web v `dist/` a API v `build/worker/`.
+- `npm run d1:migrate:local`, `d1:migrate:devel` a `d1:migrate:remote` aplikují migrace
+  do lokální, testovací a ostré databáze.
+- `npm run deploy:devel` a `npm run deploy` nasadí web ručně, mimo automatický build.

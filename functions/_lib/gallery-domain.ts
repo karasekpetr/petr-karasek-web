@@ -1,193 +1,192 @@
+import { ApiError } from './errors';
+import type { ImageMimeType } from './image-info';
+
 export type GalleryStatus = 'draft' | 'published' | 'archived';
 
-export interface GalleryAsset {
-  filename: string;
-  url: string;
-  width: number;
-  height: number;
-  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
-}
-
-export interface GalleryAssetFolder {
-  folder: string;
-  photos: readonly GalleryAsset[];
-}
-
-export interface GalleryPhotoDocument {
-  filename: string;
+export interface PhotoTexts {
+  id: string;
   alt: string;
-  caption: string | null;
-  order: number;
+  caption: string;
 }
 
+/** Úplný stav galerie z formuláře. Pořadí fotografií určuje pořadí v poli. */
 export interface GalleryDocument {
   title: string;
   introduction: string;
-  coverFilename: string | null;
-  order: number;
   status: GalleryStatus;
-  purgeStaleMetadata: boolean;
-  photos: GalleryPhotoDocument[];
+  coverPhotoId: string | null;
+  photos: PhotoTexts[];
 }
 
-export class GalleryValidationError extends Error {
-  readonly status = 400;
+export interface UploadedFile {
+  sha: string;
+  width: number;
+  height: number;
+  mimeType: ImageMimeType;
 }
+
+export interface UploadedPhoto {
+  name: string;
+  full: UploadedFile;
+  thumb: UploadedFile;
+}
+
+export const MAX_TITLE = 120;
+export const MAX_INTRODUCTION = 2000;
+export const MAX_ALT = 300;
+export const MAX_CAPTION = 500;
+export const MAX_PHOTOS_PER_COMMIT = 40;
+
+/** Kolidují s pevnými adresami API. */
+/** order je adresa API, devel a local jsou složky testovacích prostředí v úložišti. */
+const RESERVED_KEYS = new Set(['order', 'devel', 'local']);
 
 function fail(message: string): never {
-  throw new GalleryValidationError(message);
+  throw new ApiError(400, message);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function hasExactKeys(
-  record: Record<string, unknown>,
-  keys: readonly string[],
-): boolean {
-  const actual = Object.keys(record).sort();
-  const expected = [...keys].sort();
-  return (
-    actual.length === expected.length &&
-    actual.every((key, index) => key === expected[index])
-  );
+function text(value: unknown, label: string, maximum: number): string {
+  if (typeof value !== 'string') fail(`${label} má neplatný formát.`);
+  const trimmed = value.trim();
+  if (trimmed.length > maximum) {
+    fail(`${label} smí mít nejvýš ${maximum} znaků.`);
+  }
+  return trimmed;
 }
 
-function isNonNegativeInteger(value: unknown): value is number {
-  return Number.isInteger(value) && (value as number) >= 0;
-}
-
-export function validateGalleryDocument(
-  manifest: readonly GalleryAssetFolder[],
-  folderKey: string,
-  body: unknown,
-): GalleryDocument {
-  const folder = manifest.find((candidate) => candidate.folder === folderKey);
-  if (!folder) fail('Neznámá složka galerie.');
-
+function stringList(value: unknown, message: string): string[] {
   if (
-    !isRecord(body) ||
-    !hasExactKeys(body, [
-      'title',
-      'introduction',
-      'coverFilename',
-      'order',
-      'status',
-      'purgeStaleMetadata',
-      'photos',
-    ]) ||
-    typeof body.title !== 'string' ||
-    typeof body.introduction !== 'string' ||
-    (body.coverFilename !== null && typeof body.coverFilename !== 'string') ||
-    typeof body.purgeStaleMetadata !== 'boolean' ||
-    !Array.isArray(body.photos)
+    !Array.isArray(value) ||
+    value.some((item) => typeof item !== 'string') ||
+    new Set(value).size !== value.length
   ) {
+    fail(message);
+  }
+  return value as string[];
+}
+
+export function validateTitle(body: unknown): string {
+  if (!isRecord(body)) fail('Požadavek má neplatný formát.');
+  const title = text(body.title, 'Název galerie', MAX_TITLE);
+  if (!title) fail('Zadejte název galerie.');
+  return title;
+}
+
+export function validateGalleryDocument(body: unknown): GalleryDocument {
+  if (!isRecord(body) || !Array.isArray(body.photos)) {
     fail('Dokument galerie má neplatný formát.');
   }
-
-  if (!isNonNegativeInteger(body.order)) {
-    fail('Pořadí galerie musí být nezáporné celé číslo.');
-  }
-
-  if (
-    body.status !== 'draft' &&
-    body.status !== 'published' &&
-    body.status !== 'archived'
-  ) {
+  const { status, coverPhotoId } = body;
+  if (status !== 'draft' && status !== 'published' && status !== 'archived') {
     fail('Neplatný stav galerie.');
   }
-
-  const photos: GalleryPhotoDocument[] = body.photos.map((value) => {
-    if (
-      !isRecord(value) ||
-      !hasExactKeys(value, ['filename', 'alt', 'caption', 'order']) ||
-      typeof value.filename !== 'string' ||
-      typeof value.alt !== 'string' ||
-      (value.caption !== null && typeof value.caption !== 'string')
-    ) {
+  const photos = body.photos.map((photo): PhotoTexts => {
+    if (!isRecord(photo) || typeof photo.id !== 'string') {
       fail('Fotografie má neplatný formát.');
     }
-    if (!isNonNegativeInteger(value.order)) {
-      fail('Pořadí fotografie musí být nezáporné celé číslo.');
-    }
     return {
-      filename: value.filename,
-      alt: value.alt,
-      caption: value.caption,
-      order: value.order,
+      id: photo.id,
+      alt: text(photo.alt, 'Alternativní text', MAX_ALT),
+      caption: text(photo.caption, 'Popisek', MAX_CAPTION),
     };
   });
-
-  const filenames = photos.map((photo) => photo.filename);
-  if (new Set(filenames).size !== filenames.length) {
-    fail('Každá fotografie smí být uvedena pouze jednou.');
-  }
-  const expectedFilenames = new Set(folder.photos.map((photo) => photo.filename));
+  const ids = new Set(photos.map((photo) => photo.id));
+  if (ids.size !== photos.length) fail('Každá fotografie smí být uvedena jen jednou.');
   if (
-    filenames.length !== expectedFilenames.size ||
-    filenames.some((filename) => !expectedFilenames.has(filename))
+    coverPhotoId !== null &&
+    (typeof coverPhotoId !== 'string' || !ids.has(coverPhotoId))
   ) {
-    fail('Seznam fotografií neodpovídá souborům ve složce.');
+    fail('Náhled galerie musí být jedna z jejích fotografií.');
   }
-  const photoOrders = photos.map((photo) => photo.order);
-  if (new Set(photoOrders).size !== photoOrders.length) {
-    fail('Pořadí fotografií musí být jedinečné.');
+  const title = text(body.title, 'Název galerie', MAX_TITLE);
+  if (!title) fail('Galerie musí mít název.');
+  if (status === 'published' && photos.length === 0) {
+    fail('Publikovaná galerie musí obsahovat alespoň jednu fotografii.');
   }
-
-  if (body.coverFilename !== null && !expectedFilenames.has(body.coverFilename)) {
-    fail('Náhled galerie musí být souborem z její složky.');
-  }
-
-  if (body.status === 'published') {
-    if (!body.title.trim()) fail('Publikovaná galerie musí mít název.');
-    if (!body.introduction.trim()) fail('Publikovaná galerie musí mít úvod.');
-    if (photos.length === 0) {
-      fail('Publikovaná galerie musí obsahovat alespoň jednu fotografii.');
-    }
-    if (body.coverFilename === null) {
-      fail('Publikovaná galerie musí mít platný náhled.');
-    }
-    if (photos.some((photo) => !photo.alt.trim())) {
-      fail('Každá publikovaná fotografie musí mít alternativní text.');
-    }
-  }
-
   return {
-    title: body.title,
-    introduction: body.introduction,
-    coverFilename: body.coverFilename,
-    order: body.order,
-    status: body.status,
-    purgeStaleMetadata: body.purgeStaleMetadata,
+    title,
+    introduction: text(body.introduction, 'Úvod galerie', MAX_INTRODUCTION),
+    status,
+    coverPhotoId,
     photos,
   };
 }
 
-export function validateGalleryOrder(
-  manifest: readonly GalleryAssetFolder[],
-  body: unknown,
-): string[] {
+export function validateGalleryOrder(body: unknown): string[] {
+  const message = 'Pořadí galerií má neplatný formát.';
+  if (!isRecord(body)) fail(message);
+  return stringList(body.folderKeys, message);
+}
+
+export function validatePhotoIds(body: unknown): string[] {
+  const message = 'Výběr fotografií má neplatný formát.';
+  if (!isRecord(body)) fail(message);
+  const ids = stringList(body.ids, message);
+  if (ids.length === 0) fail('Vyberte alespoň jednu fotografii.');
+  return ids;
+}
+
+function isDimension(value: unknown): value is number {
+  return (
+    Number.isInteger(value) && (value as number) > 0 && (value as number) <= 20_000
+  );
+}
+
+function uploadedFile(value: unknown): UploadedFile {
   if (
-    !isRecord(body) ||
-    !hasExactKeys(body, ['folderKeys']) ||
-    !Array.isArray(body.folderKeys) ||
-    body.folderKeys.some((folderKey) => typeof folderKey !== 'string')
+    !isRecord(value) ||
+    typeof value.sha !== 'string' ||
+    !/^[0-9a-f]{40,64}$/.test(value.sha) ||
+    !isDimension(value.width) ||
+    !isDimension(value.height) ||
+    (value.mimeType !== 'image/webp' && value.mimeType !== 'image/jpeg')
   ) {
-    fail('Pořadí galerií má neplatný formát.');
+    fail('Nahraná fotografie má neplatný formát.');
   }
+  return {
+    sha: value.sha,
+    width: value.width,
+    height: value.height,
+    mimeType: value.mimeType,
+  };
+}
 
-  const folderKeys = body.folderKeys as string[];
-  if (new Set(folderKeys).size !== folderKeys.length) {
-    fail('Každá složka galerie smí být v pořadí pouze jednou.');
+export function validateUploadedPhotos(body: unknown): UploadedPhoto[] {
+  if (!isRecord(body) || !Array.isArray(body.photos) || body.photos.length === 0) {
+    fail('Nebyly nahrány žádné fotografie.');
   }
-  const detected = new Set(manifest.map((folder) => folder.folder));
-  if (folderKeys.some((folderKey) => !detected.has(folderKey))) {
-    fail('Pořadí obsahuje neznámou složku galerie.');
+  if (body.photos.length > MAX_PHOTOS_PER_COMMIT) {
+    fail(`Najednou lze přidat nejvýš ${MAX_PHOTOS_PER_COMMIT} fotografií.`);
   }
-  if (folderKeys.length !== detected.size) {
-    fail('Pořadí musí obsahovat všechny složky galerií.');
-  }
+  return body.photos.map((photo) => {
+    if (!isRecord(photo) || typeof photo.name !== 'string') {
+      fail('Nahraná fotografie má neplatný formát.');
+    }
+    return {
+      name: photo.name.slice(0, 200),
+      full: uploadedFile(photo.full),
+      thumb: uploadedFile(photo.thumb),
+    };
+  });
+}
 
-  return [...folderKeys];
+/** Z názvu vytvoří klíč do adresy; klíč se později nemění ani po přejmenování. */
+export function createFolderKey(title: string, existing: ReadonlySet<string>): string {
+  const base =
+    title
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .slice(0, 60)
+      .replace(/^-+|-+$/g, '') || 'galerie';
+  let key = base;
+  for (let suffix = 2; existing.has(key) || RESERVED_KEYS.has(key); suffix += 1) {
+    key = `${base}-${suffix}`;
+  }
+  return key;
 }

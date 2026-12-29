@@ -1,5 +1,6 @@
-# Zkopírujte jako .dev.vars. Nikdy sem nevkládejte skutečné produkční hodnoty.
+# Zkopírujte jako .dev.vars. Platí jen lokálně, nikdy sem nevkládejte produkční hodnoty.
 ENVIRONMENT=local
+# true = administrace bez přihlášení; ukládat fotografie pak nelze
 LOCAL_AUTH_BYPASS=false
-ACCESS_TEAM_DOMAIN=https://replace-with-your-team.cloudflareaccess.com
-ACCESS_AUD=replace-with-access-application-audience
+# Vlastní složka, aby vývoj nesahal na fotografie ostrého webu
+PHOTOS_FOLDER=local

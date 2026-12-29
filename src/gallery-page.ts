@@ -1,3 +1,4 @@
+import { formatPhotoCount } from './format';
 import { type PublicGallery, parsePublicGallery } from './gallery-types';
 import { mountJustifiedGrid } from './justified-grid';
 import { mountLightbox } from './lightbox';
@@ -76,7 +77,8 @@ export function renderGalleryContent(
   introduction.className = 'gallery-intro';
   introduction.dataset.galleryIntro = '';
   introduction.textContent = gallery.introduction;
-  heading.replaceChildren(backLink, meta, introduction);
+  heading.replaceChildren(backLink, meta);
+  if (gallery.introduction) heading.append(introduction);
 
   const fragment = root.createDocumentFragment();
   gallery.photos.forEach((photo, index) => {
@@ -89,7 +91,7 @@ export function renderGalleryContent(
     button.dataset.height = String(photo.height);
     button.setAttribute('aria-label', `Zobrazit fotografii: ${photo.alt}`);
     const image = root.createElement('img');
-    image.src = photo.url;
+    image.src = photo.thumbUrl;
     image.width = photo.width;
     image.height = photo.height;
     image.alt = photo.alt;
@@ -98,12 +100,6 @@ export function renderGalleryContent(
     fragment.append(button);
   });
   grid.replaceChildren(fragment);
-}
-
-function formatPhotoCount(count: number): string {
-  if (count === 1) return '1 fotografie';
-  if (count >= 2 && count <= 4) return `${count} fotografie`;
-  return `${count} fotografií`;
 }
 
 export async function loadGalleryPage(

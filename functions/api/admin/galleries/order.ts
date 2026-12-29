@@ -1,18 +1,8 @@
-import {
-  authenticateAdmin,
-  jsonResponse,
-  type PagesFunctionContext,
-  readJson,
-  repositoryFor,
-  withApiErrors,
-} from '../../../_lib/pages';
+import { validateGalleryOrder } from '../../../_lib/gallery-domain';
+import { adminHandler, readJson, repositoryFor } from '../../../_lib/pages';
 
-export function onRequestPut(context: PagesFunctionContext): Promise<Response> {
-  return withApiErrors(async () => {
-    await authenticateAdmin(context);
-    const folderKeys = await repositoryFor(context.env).updateGalleryOrder(
-      await readJson(context.request),
-    );
-    return jsonResponse({ folderKeys });
-  });
-}
+export const onRequestPut = adminHandler(async ({ env, request }) => {
+  const folderKeys = validateGalleryOrder(await readJson(request));
+  await repositoryFor(env).updateGalleryOrder(folderKeys);
+  return { folderKeys };
+});

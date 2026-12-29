@@ -1,10 +1,9 @@
 export interface PublicPhoto {
   id: string;
-  filename: string;
   url: string;
   width: number;
   height: number;
-  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  thumbUrl: string;
   alt: string;
   caption?: string;
 }
@@ -29,13 +28,10 @@ function isPublicPhoto(value: unknown): value is PublicPhoto {
   if (!isRecord(value)) return false;
   return (
     typeof value.id === 'string' &&
-    typeof value.filename === 'string' &&
     typeof value.url === 'string' &&
     isPositiveNumber(value.width) &&
     isPositiveNumber(value.height) &&
-    (value.mimeType === 'image/jpeg' ||
-      value.mimeType === 'image/png' ||
-      value.mimeType === 'image/webp') &&
+    typeof value.thumbUrl === 'string' &&
     typeof value.alt === 'string' &&
     (value.caption === undefined || typeof value.caption === 'string')
   );

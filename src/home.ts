@@ -1,3 +1,4 @@
+import { formatPhotoCount } from './format';
 import { type PublicGallery, parsePublicGalleries } from './gallery-types';
 import { mountJustifiedGrid } from './justified-grid';
 import './styles.css';
@@ -6,12 +7,6 @@ type RequestFunction = (
   input: RequestInfo | URL,
   init?: RequestInit,
 ) => Promise<Response>;
-
-function formatPhotoCount(count: number): string {
-  if (count === 1) return '1 fotografie';
-  if (count >= 2 && count <= 4) return `${count} fotografie`;
-  return `${count} fotografií`;
-}
 
 function renderNavigationMessage(
   root: Document,
@@ -31,6 +26,11 @@ export function renderGalleryNavigation(root: Document, items: PublicGallery[]):
   const container = root.querySelector<HTMLElement>('[data-gallery-navigation]');
   if (!container) return;
 
+  if (items.length === 0) {
+    renderNavigationMessage(root, 'První galerie tu budou už brzy.', 'status');
+    return;
+  }
+
   const fragment = root.createDocumentFragment();
   for (const gallery of items) {
     const link = root.createElement('a');
@@ -39,10 +39,10 @@ export function renderGalleryNavigation(root: Document, items: PublicGallery[]):
     link.dataset.layoutId = gallery.folderKey;
     link.dataset.width = String(gallery.cover.width);
     link.dataset.height = String(gallery.cover.height);
-    link.href = `gallery.html?slug=${encodeURIComponent(gallery.folderKey)}`;
+    link.href = `/gallery?slug=${encodeURIComponent(gallery.folderKey)}`;
 
     const image = root.createElement('img');
-    image.src = gallery.cover.url;
+    image.src = gallery.cover.thumbUrl;
     image.width = gallery.cover.width;
     image.height = gallery.cover.height;
     image.alt = gallery.cover.alt;

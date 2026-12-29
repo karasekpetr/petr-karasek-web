@@ -22,8 +22,8 @@ describe('lightbox', () => {
     const photos = [
       {
         id: 'first',
-        filename: 'first.jpg',
         url: '/first.jpg',
+        thumbUrl: '/first-nahled.jpg',
         width: 800,
         height: 600,
         mimeType: 'image/jpeg' as const,
@@ -32,8 +32,8 @@ describe('lightbox', () => {
       },
       {
         id: 'second',
-        filename: 'second.jpg',
         url: '/second.jpg',
+        thumbUrl: '/second-nahled.jpg',
         width: 900,
         height: 600,
         mimeType: 'image/jpeg' as const,

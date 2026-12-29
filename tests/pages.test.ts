@@ -10,39 +10,35 @@ const galleries: PublicGallery[] = [
     introduction: 'Cesty, na kterých není kam spěchat.',
     cover: {
       id: 'img1.jpeg',
-      filename: 'img1.jpeg',
       url: '/galleries/toulky-krajinou/img1.jpeg',
+      thumbUrl: '/galleries/toulky-krajinou/img1-nahled.jpeg',
       width: 1200,
       height: 800,
-      mimeType: 'image/jpeg',
       alt: 'Lesní cesta vedoucí k horskému jezeru',
     },
     photos: [
       {
         id: 'img1.jpeg',
-        filename: 'img1.jpeg',
         url: '/galleries/toulky-krajinou/img1.jpeg',
+        thumbUrl: '/galleries/toulky-krajinou/img1-nahled.jpeg',
         width: 1200,
         height: 800,
-        mimeType: 'image/jpeg',
         alt: 'Lesní cesta vedoucí k horskému jezeru',
       },
       {
         id: 'img5.jpg',
-        filename: 'img5.jpg',
         url: '/galleries/toulky-krajinou/img5.jpg',
+        thumbUrl: '/galleries/toulky-krajinou/img5-nahled.jpg',
         width: 900,
         height: 1200,
-        mimeType: 'image/jpeg',
         alt: 'Horské jezero pod večerní oblohou',
       },
       {
         id: 'img3.jpeg',
-        filename: 'img3.jpeg',
         url: '/galleries/toulky-krajinou/img3.jpeg',
+        thumbUrl: '/galleries/toulky-krajinou/img3-nahled.jpeg',
         width: 1200,
         height: 800,
-        mimeType: 'image/jpeg',
         alt: 'Louka v posledním světle',
       },
     ],
@@ -53,30 +49,27 @@ const galleries: PublicGallery[] = [
     introduction: 'Blízkost, klid a pozornost.',
     cover: {
       id: 'img2.webp',
-      filename: 'img2.webp',
       url: '/galleries/ticha-setkani/img2.webp',
+      thumbUrl: '/galleries/ticha-setkani/img2-nahled.webp',
       width: 900,
       height: 1200,
-      mimeType: 'image/webp',
       alt: 'Detail pelikána v měkkém světle',
     },
     photos: [
       {
         id: 'img2.webp',
-        filename: 'img2.webp',
         url: '/galleries/ticha-setkani/img2.webp',
+        thumbUrl: '/galleries/ticha-setkani/img2-nahled.webp',
         width: 900,
         height: 1200,
-        mimeType: 'image/webp',
         alt: 'Detail pelikána v měkkém světle',
       },
       {
         id: 'img4.jpg',
-        filename: 'img4.jpg',
         url: '/galleries/ticha-setkani/img4.jpg',
+        thumbUrl: '/galleries/ticha-setkani/img4-nahled.jpg',
         width: 1200,
         height: 800,
-        mimeType: 'image/jpeg',
         alt: 'Bílý leknín na vodní hladině',
       },
     ],
@@ -117,7 +110,7 @@ describe('veřejné stránky', () => {
       new Set(galleries.flatMap((gallery) => gallery.photos.map((photo) => photo.url)))
         .size,
     ).toBe(5);
-    expect(links[0].href).toContain('gallery.html?slug=toulky-krajinou');
+    expect(links[0].href).toContain('/gallery?slug=toulky-krajinou');
     expect(links[0].querySelector('img')?.alt).toBe(
       'Lesní cesta vedoucí k horskému jezeru',
     );

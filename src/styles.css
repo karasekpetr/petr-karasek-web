@@ -569,6 +569,17 @@ img {
   color: var(--muted);
 }
 
+.page-message {
+  width: 100%;
+  padding: 2rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.page-message--alert {
+  color: #f2c89f;
+}
+
 .site-footer {
   display: flex;
   justify-content: space-between;

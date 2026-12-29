@@ -1,673 +1,377 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import type { AdminGallery } from '../src/admin-types';
+import { createAdminApp } from '../src/admin';
+import { fitInside } from '../src/admin-images';
+import type { AdminGallery, AdminPhoto } from '../src/admin-types';
 
-const catalog: AdminGallery[] = [
-  {
-    folderKey: 'toulky-krajinou',
-    title: 'Toulky krajinou',
-    introduction: 'Úvod ke krajině',
-    coverFilename: 'img1.jpeg',
-    order: 0,
-    status: 'draft',
-    configured: true,
-    folderMissing: false,
-    warnings: ['Ukázkové upozornění'],
-    photos: [
-      {
-        id: 'img1.jpeg',
-        filename: 'img1.jpeg',
-        url: '/galleries/toulky-krajinou/img1.jpeg',
-        width: 1200,
-        height: 800,
-        mimeType: 'image/jpeg',
-        alt: 'Lesní cesta',
-        caption: null,
-        order: 0,
-        missing: false,
-      },
-      {
-        id: 'img5.jpg',
-        filename: 'img5.jpg',
-        url: '/galleries/toulky-krajinou/img5.jpg',
-        width: 900,
-        height: 1200,
-        mimeType: 'image/jpeg',
-        alt: 'Horské jezero',
-        caption: 'Večer',
-        order: 1,
-        missing: false,
-      },
-      {
-        id: 'img3.jpeg',
-        filename: 'img3.jpeg',
-        url: '/galleries/toulky-krajinou/img3.jpeg',
-        width: 1200,
-        height: 800,
-        mimeType: 'image/jpeg',
-        alt: 'Louka',
-        caption: null,
-        order: 2,
-        missing: false,
-      },
-    ],
-  },
-  {
-    folderKey: 'ticha-setkani',
-    title: 'Tichá setkání',
-    introduction: 'Úvod k setkáním',
-    coverFilename: 'img2.webp',
-    order: 1,
-    status: 'published',
-    configured: true,
-    folderMissing: false,
-    warnings: [],
-    photos: [
-      {
-        id: 'img2.webp',
-        filename: 'img2.webp',
-        url: '/galleries/ticha-setkani/img2.webp',
-        width: 900,
-        height: 1200,
-        mimeType: 'image/webp',
-        alt: 'Pelikán',
-        caption: null,
-        order: 0,
-        missing: false,
-      },
-      {
-        id: 'img4.jpg',
-        filename: 'img4.jpg',
-        url: '/galleries/ticha-setkani/img4.jpg',
-        width: 1200,
-        height: 800,
-        mimeType: 'image/jpeg',
-        alt: 'Leknín',
-        caption: null,
-        order: 1,
-        missing: false,
-      },
-    ],
-  },
-];
-
-interface RecordedRequest {
-  url: string;
-  init?: RequestInit;
+function photo(id: string, change: Partial<AdminPhoto> = {}): AdminPhoto {
+  return {
+    id,
+    name: `${id}.jpg`,
+    thumbUrl: `https://photos.example/${id}-nahled.webp`,
+    width: 1200,
+    height: 800,
+    alt: '',
+    caption: '',
+    ready: true,
+    ...change,
+  };
 }
 
-function adminMarkup(): void {
+interface Call {
+  method: string;
+  url: string;
+  body: unknown;
+}
+
+let galleries: AdminGallery[];
+let calls: Call[];
+let failure: { url: string; status: number; error: string } | null;
+let confirmed: boolean;
+
+/** Server v paměti se stejným chováním jako API. */
+async function request(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  const url = String(input);
+  const method = init?.method ?? 'GET';
+  const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
+  calls.push({ method, url, body });
+  if (failure && url.includes(failure.url)) {
+    return Response.json({ error: failure.error }, { status: failure.status });
+  }
+  const key = url.match(/galleries\/([^/]+)/)?.[1];
+  const gallery = galleries.find((candidate) => candidate.folderKey === key);
+  if (url === '/api/admin/catalog') {
+    return Response.json({ login: 'karasekpetr', galleries });
+  }
+  if (url === '/api/admin/galleries') {
+    const created: AdminGallery = {
+      folderKey: 'nova',
+      title: body.title,
+      introduction: '',
+      status: 'draft',
+      coverPhotoId: null,
+      photos: [],
+    };
+    galleries.push(created);
+    return Response.json({ gallery: created });
+  }
+  if (url === '/api/admin/uploads') {
+    return Response.json({ sha: 'a', width: 1, height: 1, mimeType: 'image/webp' });
+  }
+  if (url === '/api/admin/pending') return Response.json({ ready: ['nova-1'] });
+  if (gallery && url.endsWith('/photos')) {
+    if (method === 'POST') {
+      body.photos.forEach((item: { name: string }, index: number) =>
+        gallery.photos.push(
+          photo(`nova-${index + 1}`, { name: item.name, ready: false }),
+        ),
+      );
+      gallery.coverPhotoId ??= gallery.photos[0].id;
+    } else {
+      gallery.photos = gallery.photos.filter((item) => !body.ids.includes(item.id));
+    }
+    return Response.json({ gallery });
+  }
+  if (gallery && method === 'PUT') {
+    const photos = body.photos.map((item: AdminPhoto) => ({
+      ...gallery.photos.find((candidate) => candidate.id === item.id)!,
+      ...item,
+    }));
+    Object.assign(gallery, body, { photos });
+    return Response.json({ gallery });
+  }
+  return Response.json({ ok: true });
+}
+
+const query = <T extends HTMLElement>(selector: string): T => {
+  const result = document.querySelector<T>(selector);
+  if (!result) throw new Error(`Chybí prvek ${selector}`);
+  return result;
+};
+const status = () => query('[data-admin-status]').textContent;
+const cards = () =>
+  [...document.querySelectorAll<HTMLElement>('[data-photo]')].map(
+    (card) => card.dataset.photo,
+  );
+const last = () => calls.at(-1)!;
+
+function type(selector: string, value: string): void {
+  const input = query<HTMLInputElement>(selector);
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+async function start(hash = '') {
+  window.location.hash = hash;
   document.body.innerHTML = `
     <main data-admin-page>
-      <div data-admin-status aria-live="polite"></div>
-      <div data-admin-catalog></div>
-    </main>
-  `;
-}
-
-function api(options: { saveStatus?: number } = {}) {
-  const calls: RecordedRequest[] = [];
-  const request = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    calls.push({ url, init });
-    if (url === '/api/admin/catalog') return Response.json({ galleries: catalog });
-    if (options.saveStatus && options.saveStatus >= 400) {
-      return Response.json(
-        { error: 'Server odmítl změnu.' },
-        { status: options.saveStatus },
-      );
-    }
-    return Response.json({ ok: true });
+      <div data-admin-status></div>
+      <div data-admin-content></div>
+    </main>`;
+  const app = createAdminApp(query('[data-admin-page]'), {
+    request,
+    confirm: () => confirmed,
+    prepare: async (file) => {
+      if ((file as File).name.endsWith('.heic'))
+        throw new Error('nepodporovaný formát');
+      return {
+        full: new Blob(['f'], { type: 'image/webp' }),
+        thumb: new Blob(['t'], { type: 'image/webp' }),
+      };
+    },
   });
-  return { calls, request };
+  await app.load();
+  return app;
 }
 
-function catalogWithStalePhoto(): AdminGallery[] {
-  const staleCatalog = structuredClone(catalog);
-  staleCatalog[0].warnings.push(
-    'Soubor „stary.jpg“ chybí ve složce galerie „toulky-krajinou“.',
-  );
-  staleCatalog[0].photos.push({
-    id: 'stary.jpg',
-    filename: 'stary.jpg',
-    url: null,
-    width: null,
-    height: null,
-    mimeType: null,
-    alt: 'Původní alternativní text',
-    caption: 'Původní popisek',
-    order: 3,
-    missing: true,
+async function choose(
+  app: { whenIdle(): Promise<void> },
+  names: string[],
+): Promise<void> {
+  const input = query<HTMLInputElement>('[data-upload]');
+  Object.defineProperty(input, 'files', {
+    configurable: true,
+    value: names.map((name) => new File(['x'], name)),
   });
-  return staleCatalog;
+  input.dispatchEvent(new Event('change'));
+  await app.whenIdle();
 }
 
-function form(folderKey: string): HTMLFormElement {
-  const result = document.querySelector<HTMLFormElement>(
-    `[data-gallery-form][data-folder-key="${folderKey}"]`,
-  );
-  if (!result) throw new Error(`Formulář ${folderKey} nebyl nalezen.`);
-  return result;
-}
+beforeEach(() => {
+  calls = [];
+  failure = null;
+  confirmed = true;
+  galleries = [
+    {
+      folderKey: 'hory',
+      title: 'Hory',
+      introduction: 'Úvod',
+      status: 'published',
+      coverPhotoId: 'a',
+      photos: [photo('a'), photo('b'), photo('c')],
+    },
+    {
+      folderKey: 'voda',
+      title: 'Voda',
+      introduction: '',
+      status: 'draft',
+      coverPhotoId: null,
+      photos: [],
+    },
+  ];
+  URL.createObjectURL = () => 'blob:nahled';
+});
 
 afterEach(() => {
-  document.body.innerHTML = '';
-  vi.restoreAllMocks();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  document.body.innerHTML = '';
+  window.history.replaceState(null, '', '/');
 });
 
 describe('administrace galerií', () => {
-  test('ukáže načítání a vykreslí všechny složky, české popisky a upozornění', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    let resolveResponse!: (response: Response) => void;
-    const request = vi.fn(
-      () => new Promise<Response>((resolve) => (resolveResponse = resolve)),
-    );
-    const app = createAdminApp(
-      document,
-      request,
-      vi.fn(() => true),
-    );
-
-    const loading = app.load();
-    expect(document.querySelector('[data-admin-status]')?.textContent).toContain(
-      'Načítám katalog',
-    );
-    resolveResponse(Response.json({ galleries: catalog }));
-    await loading;
-
-    expect(document.querySelectorAll('[data-gallery-form]')).toHaveLength(2);
-    expect(document.body.textContent).toContain('Klíč složky: toulky-krajinou');
-    expect(document.body.textContent).toContain('Alternativní text');
-    expect(document.body.textContent).toContain('Ukázkové upozornění');
-  });
-
-  test('výchozí požadavek nevolá nativní fetch jako metodu administrace', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    vi.stubGlobal('fetch', async function (this: unknown) {
+  test('výchozí požadavek nevolá nativní fetch jako metodu jiného objektu', async () => {
+    vi.stubGlobal('fetch', async function (this: unknown, input: string) {
       if (this !== undefined && this !== globalThis) {
         throw new TypeError(
           "Failed to execute 'fetch' on 'Window': Illegal invocation",
         );
       }
-      return Response.json({ galleries: catalog });
+      return request(input);
     });
+    document.body.innerHTML =
+      '<main data-admin-page><p data-admin-status></p><div data-admin-content></div></main>';
 
-    await createAdminApp(document).load();
+    await createAdminApp(query('[data-admin-page]')).load();
 
-    expect(document.querySelectorAll('[data-gallery-form]')).toHaveLength(2);
-    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(document.querySelectorAll('[data-gallery]')).toHaveLength(2);
   });
 
-  test('rozliší chybu přihlášení od síťové chyby katalogu', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    const authApp = createAdminApp(
-      document,
-      vi.fn(async () =>
-        Response.json({ error: 'Přihlášení správce chybí.' }, { status: 401 }),
-      ),
-      vi.fn(() => true),
+  test('bez přihlášení nabídne GitHub a vysvětlí odmítnutí', async () => {
+    failure = { url: 'catalog', status: 401, error: 'Nejste přihlášeni.' };
+    window.history.replaceState(null, '', '/admin?chyba=pristup');
+    await start();
+    expect(query<HTMLAnchorElement>('.admin-login a').getAttribute('href')).toBe(
+      '/api/auth/login',
     );
-    await authApp.load();
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-      'Přihlášení správce',
-    );
-
-    adminMarkup();
-    const networkApp = createAdminApp(
-      document,
-      vi.fn(async () => {
-        throw new Error('offline');
-      }),
-      vi.fn(() => true),
-    );
-    await networkApp.load();
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-      'Zkontrolujte připojení',
-    );
+    expect(status()).toContain('nemá do administrace přístup');
   });
 
-  test('uloží upravený úplný dokument včetně náhledu, stavu a pořadí fotografií', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    const { calls, request } = api();
-    const app = createAdminApp(
-      document,
-      request,
-      vi.fn(() => true),
-    );
-    await app.load();
-    const galleryForm = form('toulky-krajinou');
-    galleryForm.querySelector<HTMLInputElement>('[name="title"]')!.value =
-      'Nové krajiny';
-    galleryForm.querySelector<HTMLTextAreaElement>('[name="introduction"]')!.value =
-      'Nový úvod galerie';
-    galleryForm.querySelector<HTMLInputElement>('[data-photo-alt="img5.jpg"]')!.value =
-      'Jezero po západu slunce';
-    galleryForm.querySelector<HTMLTextAreaElement>(
-      '[data-photo-caption="img1.jpeg"]',
-    )!.value = 'Cesta mezi stromy';
-    galleryForm
-      .querySelector<HTMLInputElement>('[name="coverFilename"][value="img5.jpg"]')!
-      .click();
-    galleryForm.querySelector<HTMLSelectElement>('[name="status"]')!.value =
-      'published';
-    galleryForm
-      .querySelector<HTMLSelectElement>('[name="status"]')!
-      .dispatchEvent(new Event('change', { bubbles: true }));
-    galleryForm
-      .querySelector<HTMLButtonElement>(
-        '[data-photo-filename="img5.jpg"] [data-move-photo="up"]',
-      )!
-      .click();
+  test('chybu načtení odliší od chybějícího přihlášení', async () => {
+    failure = { url: 'catalog', status: 500, error: 'Nastala chyba.' };
+    await start();
+    expect(status()).toContain('Administraci se nepodařilo načíst. Nastala chyba.');
+    expect(document.querySelector('.admin-login')).toBeNull();
+  });
 
-    form('toulky-krajinou')
-      .querySelector<HTMLButtonElement>('[type="submit"]')!
-      .click();
+  test('založí galerii a rovnou ji otevře', async () => {
+    const app = await start();
+    query<HTMLInputElement>('[name="newTitle"]').value = 'Nová';
+    query<HTMLFormElement>('[data-create-gallery]').requestSubmit();
     await app.whenIdle();
 
-    const save = calls.find((call) =>
-      call.url.endsWith('/api/admin/galleries/toulky-krajinou'),
-    );
-    expect(save?.init?.method).toBe('PUT');
-    expect(JSON.parse(String(save?.init?.body))).toEqual({
-      title: 'Nové krajiny',
-      introduction: 'Nový úvod galerie',
-      coverFilename: 'img5.jpg',
-      order: 0,
-      status: 'published',
-      purgeStaleMetadata: false,
-      photos: [
-        {
-          filename: 'img5.jpg',
-          alt: 'Jezero po západu slunce',
-          caption: 'Večer',
-          order: 0,
-        },
-        {
-          filename: 'img1.jpeg',
-          alt: 'Lesní cesta',
-          caption: 'Cesta mezi stromy',
-          order: 1,
-        },
-        { filename: 'img3.jpeg', alt: 'Louka', caption: null, order: 2 },
-      ],
-    });
-    expect(document.querySelector('[data-admin-status]')?.textContent).toContain(
-      'byla uložena',
-    );
+    expect(last()).toMatchObject({ method: 'POST', body: { title: 'Nová' } });
+    expect(query<HTMLInputElement>('[name="title"]').value).toBe('Nová');
+    expect(window.location.hash).toBe('#galerie=nova');
   });
 
-  test('běžné uložení viditelně nabízí, ale nemaže zastaralá metadata', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    const calls: RecordedRequest[] = [];
-    const request = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      calls.push({ url: String(input), init });
-      if (String(input) === '/api/admin/catalog') {
-        return Response.json({ galleries: catalogWithStalePhoto() });
-      }
-      return Response.json({ ok: true });
-    });
-    const confirmAction = vi.fn(() => true);
-    const app = createAdminApp(document, request, confirmAction);
-    await app.load();
+  test('přesune galerii, a když uložení selže, pořadí vrátí', async () => {
+    const app = await start();
+    const order = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-gallery]')].map(
+        (row) => row.dataset.gallery,
+      );
+    query('[data-gallery="hory"] [data-move="down"]').click();
+    await app.whenIdle();
+    expect(last().body).toEqual({ folderKeys: ['voda', 'hory'] });
+    expect(order()).toEqual(['voda', 'hory']);
 
-    const galleryForm = form('toulky-krajinou');
-    const purge = galleryForm.querySelector<HTMLInputElement>(
-      '[name="purgeStaleMetadata"]',
-    );
-    expect(purge).toBeTruthy();
-    expect(purge?.checked).toBe(false);
-    expect(galleryForm.textContent).toContain('Trvale odstranit zastaralá metadata');
+    failure = { url: 'order', status: 502, error: 'Nejde to.' };
+    query('[data-gallery="hory"] [data-move="up"]').click();
+    await app.whenIdle();
+    expect(order()).toEqual(['voda', 'hory']);
+    expect(status()).toBe('Nejde to.');
+  });
 
-    galleryForm.querySelector<HTMLButtonElement>('[type="submit"]')!.click();
+  test('uloží texty, náhled, stav i nové pořadí fotografií', async () => {
+    const app = await start('galerie=hory');
+    expect(query<HTMLButtonElement>('[data-save]').disabled).toBe(true);
+
+    type('[name="title"]', 'Velké hory');
+    type('[data-photo="b"] [data-caption]', 'Ráno');
+    query<HTMLInputElement>('[data-photo="c"] [name="cover"]').click();
+    query('[data-photo="c"] [data-move="up"]').click();
+    expect(cards()).toEqual(['a', 'c', 'b']);
+    query('[data-save]').click();
     await app.whenIdle();
 
-    const save = calls.find((call) => call.init?.method === 'PUT');
-    expect(JSON.parse(String(save?.init?.body)).purgeStaleMetadata).toBe(false);
-    expect(confirmAction).not.toHaveBeenCalled();
-  });
-
-  test('zrušené potvrzení zastaralá metadata serveru neodešle', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    const calls: RecordedRequest[] = [];
-    const request = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      calls.push({ url: String(input), init });
-      if (String(input) === '/api/admin/catalog') {
-        return Response.json({ galleries: catalogWithStalePhoto() });
-      }
-      return Response.json({ ok: true });
+    expect(last()).toEqual({
+      method: 'PUT',
+      url: '/api/admin/galleries/hory',
+      body: {
+        title: 'Velké hory',
+        introduction: 'Úvod',
+        status: 'published',
+        coverPhotoId: 'c',
+        photos: [
+          { id: 'a', alt: '', caption: '' },
+          { id: 'c', alt: '', caption: '' },
+          { id: 'b', alt: '', caption: 'Ráno' },
+        ],
+      },
     });
-    const confirmAction = vi.fn(() => false);
-    const app = createAdminApp(document, request, confirmAction);
-    await app.load();
-    const galleryForm = form('toulky-krajinou');
-    galleryForm.querySelector<HTMLInputElement>(
-      '[name="purgeStaleMetadata"]',
-    )!.checked = true;
-
-    galleryForm.querySelector<HTMLButtonElement>('[type="submit"]')!.click();
-    await app.whenIdle();
-
-    expect(confirmAction).toHaveBeenCalledWith(
-      expect.stringContaining('trvale odstranit zastaralá metadata'),
-    );
-    expect(calls.filter((call) => call.init?.method === 'PUT')).toHaveLength(0);
+    expect(status()).toContain('vidět na webu');
+    expect(query<HTMLButtonElement>('[data-save]').disabled).toBe(true);
   });
 
-  test('potvrzené odstranění odešle explicitní příznak serveru', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    const calls: RecordedRequest[] = [];
-    const request = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      calls.push({ url: String(input), init });
-      if (String(input) === '/api/admin/catalog') {
-        return Response.json({ galleries: catalogWithStalePhoto() });
-      }
-      return Response.json({ ok: true });
+  test('nahraje fotografie jedním zápisem a rozepsané texty zachová', async () => {
+    const app = await start('galerie=hory');
+    type('[name="title"]', 'Rozepsaný název');
+
+    await choose(app, ['1.jpg', 'telefon.heic', '2.jpg']);
+
+    expect(calls.filter((call) => call.url === '/api/admin/uploads')).toHaveLength(4);
+    const commits = calls.filter((call) => call.url.endsWith('/photos'));
+    expect(commits).toHaveLength(1);
+    expect(commits[0].body).toMatchObject({
+      photos: [{ name: '1.jpg' }, { name: '2.jpg' }],
     });
-    const confirmAction = vi.fn(() => true);
-    const app = createAdminApp(document, request, confirmAction);
-    await app.load();
-    const galleryForm = form('toulky-krajinou');
-    galleryForm.querySelector<HTMLInputElement>(
-      '[name="purgeStaleMetadata"]',
-    )!.checked = true;
+    expect(cards()).toEqual(['a', 'b', 'c', 'nova-1', 'nova-2']);
+    expect(query<HTMLInputElement>('[name="title"]').value).toBe('Rozepsaný název');
+    expect(query<HTMLImageElement>('[data-photo="nova-1"] img').src).toBe(
+      'blob:nahled',
+    );
+    expect(status()).toContain('Přidáno: 2 fotografie');
+    expect(status()).toContain('telefon.heic (nepodporovaný formát)');
+  });
 
-    galleryForm.querySelector<HTMLButtonElement>('[type="submit"]')!.click();
+  test('sleduje nasazení nahraných fotek, aniž by přerušila psaní', async () => {
+    vi.useFakeTimers();
+    galleries[0].photos.push(photo('nova-1', { ready: false }));
+    await start('galerie=hory');
+    expect(query('[data-pending-notice]').hidden).toBe(false);
+    const title = query<HTMLInputElement>('[name="title"]');
+    title.focus();
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(query('[data-pending-notice]').hidden).toBe(true);
+    expect(query<HTMLImageElement>('[data-photo="nova-1"] img').src).toContain(
+      'nova-1',
+    );
+    expect(document.activeElement).toBe(title);
+    const count = calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(count);
+  });
+
+  test('smaže vybrané fotografie až po potvrzení', async () => {
+    const app = await start('galerie=hory');
+    expect(query('[data-delete-photos]').hidden).toBe(true);
+    query('[data-photo="a"] [data-select]').click();
+    query('[data-photo="c"] [data-select]').click();
+    confirmed = false;
+    const count = calls.length;
+    query('[data-delete-photos]').click();
+    expect(calls).toHaveLength(count);
+
+    confirmed = true;
+    query('[data-delete-photos]').click();
     await app.whenIdle();
-
-    const save = calls.find((call) => call.init?.method === 'PUT');
-    expect(confirmAction).toHaveBeenCalledOnce();
-    expect(JSON.parse(String(save?.init?.body)).purgeStaleMetadata).toBe(true);
+    expect(last()).toMatchObject({ method: 'DELETE', body: { ids: ['a', 'c'] } });
+    expect(cards()).toEqual(['b']);
   });
 
-  test('přesun fotografie zachová rozepsané změny v ostatních galeriích', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    const { request } = api();
-    const app = createAdminApp(
-      document,
-      request,
-      vi.fn(() => true),
-    );
-    await app.load();
-    form('ticha-setkani').querySelector<HTMLInputElement>('[name="title"]')!.value =
-      'Rozepsaná tichá setkání';
-
-    form('toulky-krajinou')
-      .querySelector<HTMLButtonElement>(
-        '[data-photo-filename="img5.jpg"] [data-move-photo="up"]',
-      )!
-      .click();
-
-    expect(
-      form('ticha-setkani').querySelector<HTMLInputElement>('[name="title"]')?.value,
-    ).toBe('Rozepsaná tichá setkání');
-  });
-
-  test('po přesunu fotografie vrátí fokus na její dostupné tlačítko pořadí', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    const { request } = api();
-    const app = createAdminApp(
-      document,
-      request,
-      vi.fn(() => true),
-    );
-    await app.load();
-
-    form('toulky-krajinou')
-      .querySelector<HTMLButtonElement>(
-        '[data-photo-filename="img5.jpg"] [data-move-photo="up"]',
-      )!
-      .click();
-
-    expect(document.activeElement).toBe(
-      form('toulky-krajinou').querySelector<HTMLButtonElement>(
-        '[data-photo-filename="img5.jpg"] [data-move-photo="down"]',
-      ),
-    );
-  });
-
-  test('změnou publikované galerie na koncept odešle stav draft', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    const { calls, request } = api();
-    const app = createAdminApp(
-      document,
-      request,
-      vi.fn(() => true),
-    );
-    await app.load();
-    const galleryForm = form('ticha-setkani');
-    const status = galleryForm.querySelector<HTMLSelectElement>('[name="status"]')!;
-    status.value = 'draft';
-    status.dispatchEvent(new Event('change', { bubbles: true }));
-    galleryForm.querySelector<HTMLButtonElement>('[type="submit"]')!.click();
+  test('smaže galerii až po potvrzení a vrátí se na přehled', async () => {
+    const app = await start('galerie=hory');
+    query('[data-delete-gallery]').click();
     await app.whenIdle();
-
-    const save = calls.find((call) => call.url.endsWith('/ticha-setkani'));
-    expect(JSON.parse(String(save?.init?.body)).status).toBe('draft');
-  });
-
-  test('přesun galerie pošle úplné aktuální pořadí složek', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    const { calls, request } = api();
-    const app = createAdminApp(
-      document,
-      request,
-      vi.fn(() => true),
-    );
-    await app.load();
-
-    form('ticha-setkani')
-      .querySelector<HTMLButtonElement>('[data-move-gallery="up"]')!
-      .click();
-    await app.whenIdle();
-
-    const reorder = calls.find((call) => call.url.endsWith('/galleries/order'));
-    expect(JSON.parse(String(reorder?.init?.body))).toEqual({
-      folderKeys: ['ticha-setkani', 'toulky-krajinou'],
+    expect(last()).toMatchObject({
+      method: 'DELETE',
+      url: '/api/admin/galleries/hory',
     });
-    expect(
-      document.querySelector('[data-gallery-form]')?.getAttribute('data-folder-key'),
-    ).toBe('ticha-setkani');
+    expect(document.querySelectorAll('[data-gallery]')).toHaveLength(1);
   });
 
-  test('pořadí galerií neobsahuje nakonfigurovanou galerii s chybějící složkou', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    const staleCatalog = structuredClone(catalog);
-    staleCatalog.push({
-      folderKey: 'chybejici-slozka',
-      title: 'Chybějící galerie',
-      introduction: '',
-      coverFilename: null,
-      order: 2,
-      status: 'archived',
-      configured: true,
-      folderMissing: true,
-      warnings: ['Složka galerie chybí.'],
-      photos: [],
-    });
-    const calls: RecordedRequest[] = [];
-    const request = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      calls.push({ url: String(input), init });
-      if (String(input) === '/api/admin/catalog') {
-        return Response.json({ galleries: staleCatalog });
-      }
-      return Response.json({ ok: true });
-    });
-    const app = createAdminApp(
-      document,
-      request,
-      vi.fn(() => true),
-    );
-    await app.load();
+  test('neuložené změny nezahodí bez potvrzení', async () => {
+    await start('galerie=hory');
+    type('[name="title"]', 'Rozepsaný');
+    confirmed = false;
+    query('.back-link').click();
+    expect(query<HTMLInputElement>('[name="title"]').value).toBe('Rozepsaný');
+    confirmed = true;
+    query('.back-link').click();
+    expect(document.querySelectorAll('[data-gallery]')).toHaveLength(2);
+  });
 
-    form('ticha-setkani')
-      .querySelector<HTMLButtonElement>('[data-move-gallery="up"]')!
-      .click();
+  test('po vypršení přihlášení nechá úpravy na stránce', async () => {
+    const app = await start('galerie=hory');
+    type('[name="title"]', 'Rozepsaný');
+    failure = { url: 'galleries/hory', status: 401, error: 'Přihlášení vypršelo.' };
+    query('[data-save]').click();
     await app.whenIdle();
 
-    const reorder = calls.find((call) => call.url.endsWith('/galleries/order'));
-    expect(JSON.parse(String(reorder?.init?.body))).toEqual({
-      folderKeys: ['ticha-setkani', 'toulky-krajinou'],
-    });
-    expect(form('chybejici-slozka').textContent).toContain('Složka galerie chybí');
+    expect(status()).toContain('Přihlášení vypršelo.');
+    expect(query<HTMLAnchorElement>('[data-admin-status] a').target).toBe('_blank');
+    expect(query<HTMLInputElement>('[name="title"]').value).toBe('Rozepsaný');
+    expect(query<HTMLButtonElement>('[data-save]').disabled).toBe(false);
   });
 
-  test('během ukládání pořadí nepovolí další přesun a požadavky se nepředběhnou', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    let resolveOrder!: (response: Response) => void;
-    let orderCalls = 0;
-    const request = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/api/admin/catalog') {
-        return Response.json({ galleries: catalog });
-      }
-      orderCalls += 1;
-      if (orderCalls === 1) {
-        return new Promise<Response>((resolve) => (resolveOrder = resolve));
-      }
-      return Response.json({ ok: true });
-    });
-    const app = createAdminApp(
-      document,
-      request,
-      vi.fn(() => true),
-    );
-    await app.load();
-
-    form('ticha-setkani')
-      .querySelector<HTMLButtonElement>('[data-move-gallery="up"]')!
-      .click();
-    const secondMove = form('ticha-setkani').querySelector<HTMLButtonElement>(
-      '[data-move-gallery="down"]',
-    )!;
-    secondMove.click();
-
-    expect(secondMove.disabled).toBe(true);
-    expect(orderCalls).toBe(1);
-    resolveOrder(Response.json({ folderKeys: ['ticha-setkani', 'toulky-krajinou'] }));
-    await app.whenIdle();
-    expect(
-      form('ticha-setkani').querySelector<HTMLButtonElement>(
-        '[data-move-gallery="down"]',
-      )?.disabled,
-    ).toBe(false);
+  test('názvy vkládá jako text, ne jako HTML', async () => {
+    galleries[0].title = '<img src=x onerror=alert(1)>';
+    await start();
+    expect(document.querySelector('[data-gallery="hory"] h2 img')).toBeNull();
+    expect(query('[data-gallery="hory"] h2').textContent).toBe(galleries[0].title);
   });
+});
 
-  test('po chybě uložení vrátí pořadí galerií do posledního potvrzeného stavu', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    const request = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/api/admin/catalog') {
-        return Response.json({ galleries: catalog });
-      }
-      return Response.json({ error: 'Pořadí nebylo uloženo.' }, { status: 500 });
-    });
-    const app = createAdminApp(
-      document,
-      request,
-      vi.fn(() => true),
-    );
-    await app.load();
-
-    form('ticha-setkani')
-      .querySelector<HTMLButtonElement>('[data-move-gallery="up"]')!
-      .click();
-    await app.whenIdle();
-
-    expect(
-      document.querySelector('[data-gallery-form]')?.getAttribute('data-folder-key'),
-    ).toBe('toulky-krajinou');
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-      'Pořadí se nepodařilo uložit',
-    );
-  });
-
-  test('archivaci nejprve potvrdí a při odmítnutí zachová původní stav', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    const { calls, request } = api();
-    const confirmArchive = vi.fn(() => false);
-    const app = createAdminApp(document, request, confirmArchive);
-    await app.load();
-    const status =
-      form('toulky-krajinou').querySelector<HTMLSelectElement>('[name="status"]')!;
-    status.value = 'archived';
-    status.dispatchEvent(new Event('change', { bubbles: true }));
-    expect(confirmArchive).toHaveBeenCalledOnce();
-    expect(status.value).toBe('draft');
-
-    confirmArchive.mockReturnValue(true);
-    status.value = 'archived';
-    status.dispatchEvent(new Event('change', { bubbles: true }));
-    form('toulky-krajinou')
-      .querySelector<HTMLButtonElement>('[type="submit"]')!
-      .click();
-    await app.whenIdle();
-
-    const save = calls.find((call) => call.url.endsWith('/toulky-krajinou'));
-    expect(JSON.parse(String(save?.init?.body)).status).toBe('archived');
-  });
-
-  test('neúplnou publikovanou galerii zastaví českou validací před uložením', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    const incomplete = structuredClone(catalog);
-    incomplete[0].coverFilename = null;
-    const calls: RecordedRequest[] = [];
-    const request = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      calls.push({ url: String(input), init });
-      return Response.json({ galleries: incomplete });
-    });
-    const app = createAdminApp(
-      document,
-      request,
-      vi.fn(() => true),
-    );
-    await app.load();
-    const galleryForm = form('toulky-krajinou');
-    const status = galleryForm.querySelector<HTMLSelectElement>('[name="status"]')!;
-    status.value = 'published';
-    status.dispatchEvent(new Event('change', { bubbles: true }));
-    galleryForm.querySelector<HTMLButtonElement>('[type="submit"]')!.click();
-    await app.whenIdle();
-
-    expect(calls.filter((call) => call.init?.method === 'PUT')).toHaveLength(0);
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-      'Publikovaná galerie musí mít vybraný náhled',
-    );
-  });
-
-  test('chybu uložení oznámí česky a zachová formulář', async () => {
-    const { createAdminApp } = await import('../src/admin');
-    adminMarkup();
-    const { request } = api({ saveStatus: 400 });
-    const app = createAdminApp(
-      document,
-      request,
-      vi.fn(() => true),
-    );
-    await app.load();
-    form('toulky-krajinou')
-      .querySelector<HTMLButtonElement>('[type="submit"]')!
-      .click();
-    await app.whenIdle();
-
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-      'Uložení se nezdařilo: Server odmítl změnu.',
-    );
-    expect(form('toulky-krajinou')).toBeTruthy();
-  });
+test('zmenšení zachová poměr stran a malé fotografie nezvětší', () => {
+  expect(fitInside(6000, 4000, 2560)).toEqual({ width: 2560, height: 1707 });
+  expect(fitInside(3000, 6000, 1280)).toEqual({ width: 640, height: 1280 });
+  expect(fitInside(800, 600, 2560)).toEqual({ width: 800, height: 600 });
 });

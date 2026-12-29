@@ -1,211 +1,96 @@
 import { describe, expect, test } from 'vitest';
 
 import {
-  GalleryValidationError,
+  createFolderKey,
   validateGalleryDocument,
   validateGalleryOrder,
+  validatePhotoIds,
+  validateTitle,
+  validateUploadedPhotos,
 } from '../functions/_lib/gallery-domain';
 
-const manifest = [
-  {
-    folder: 'alpha',
-    photos: [
-      {
-        filename: 'a.jpg',
-        url: '/galleries/alpha/a.jpg',
-        width: 100,
-        height: 80,
-        mimeType: 'image/jpeg' as const,
-      },
-      {
-        filename: 'b.webp',
-        url: '/galleries/alpha/b.webp',
-        width: 120,
-        height: 90,
-        mimeType: 'image/webp' as const,
-      },
-    ],
-  },
-  { folder: 'empty', photos: [] },
-] as const;
+const document = {
+  title: ' Hory ',
+  introduction: '',
+  status: 'published',
+  coverPhotoId: 'b',
+  photos: [
+    { id: 'a', alt: '', caption: ' Ráno ' },
+    { id: 'b', alt: 'Štít', caption: '' },
+  ],
+};
+const file = { sha: 'a'.repeat(40), width: 10, height: 5, mimeType: 'image/webp' };
 
-function completeDocument() {
-  return {
-    title: 'Galerie',
-    introduction: 'Úvod galerie',
-    coverFilename: 'a.jpg',
-    order: 0,
-    status: 'published',
-    purgeStaleMetadata: false,
-    photos: [
-      { filename: 'a.jpg', alt: 'První fotografie', caption: null, order: 0 },
-      { filename: 'b.webp', alt: 'Druhá fotografie', caption: 'Popisek', order: 1 },
-    ],
-  };
-}
-
-describe('gallery document validation', () => {
-  test('accepts a complete published document for the exact generated photo set', () => {
-    expect(validateGalleryDocument(manifest, 'alpha', completeDocument())).toEqual(
-      completeDocument(),
-    );
-  });
-
+describe('klíč galerie', () => {
   test.each([
-    ['unknown folder', 'missing', completeDocument(), 'Neznámá složka galerie.'],
-    [
-      'missing stale purge choice',
-      'alpha',
-      (() => {
-        const document: Partial<ReturnType<typeof completeDocument>> =
-          completeDocument();
-        delete document.purgeStaleMetadata;
-        return document;
-      })(),
-      'Dokument galerie má neplatný formát.',
-    ],
-    [
-      'unknown filename',
-      'alpha',
-      {
-        ...completeDocument(),
-        photos: [
-          completeDocument().photos[0],
-          { filename: 'c.jpg', alt: 'Cizí fotografie', caption: null, order: 1 },
-        ],
-      },
-      'Seznam fotografií neodpovídá souborům ve složce.',
-    ],
-    [
-      'omitted manifest file',
-      'alpha',
-      { ...completeDocument(), photos: [completeDocument().photos[0]] },
-      'Seznam fotografií neodpovídá souborům ve složce.',
-    ],
-    [
-      'duplicate filename',
-      'alpha',
-      {
-        ...completeDocument(),
-        photos: [completeDocument().photos[0], completeDocument().photos[0]],
-      },
-      'Každá fotografie smí být uvedena pouze jednou.',
-    ],
-    [
-      'duplicate photo order',
-      'alpha',
-      {
-        ...completeDocument(),
-        photos: completeDocument().photos.map((photo) => ({ ...photo, order: 0 })),
-      },
-      'Pořadí fotografií musí být jedinečné.',
-    ],
-    [
-      'negative gallery order',
-      'alpha',
-      { ...completeDocument(), order: -1 },
-      'Pořadí galerie musí být nezáporné celé číslo.',
-    ],
-    [
-      'fractional photo order',
-      'alpha',
-      {
-        ...completeDocument(),
-        photos: [
-          { ...completeDocument().photos[0], order: 0.5 },
-          completeDocument().photos[1],
-        ],
-      },
-      'Pořadí fotografie musí být nezáporné celé číslo.',
-    ],
-    [
-      'invalid status',
-      'alpha',
-      { ...completeDocument(), status: 'hidden' },
-      'Neplatný stav galerie.',
-    ],
-  ])('rejects $0', (_name, folderKey, body, message) => {
-    expect(() => validateGalleryDocument(manifest, folderKey, body)).toThrow(message);
-  });
-
-  test.each([
-    [{ ...completeDocument(), title: '   ' }, 'Publikovaná galerie musí mít název.'],
-    [
-      { ...completeDocument(), introduction: '  ' },
-      'Publikovaná galerie musí mít úvod.',
-    ],
-    [
-      { ...completeDocument(), coverFilename: null },
-      'Publikovaná galerie musí mít platný náhled.',
-    ],
-    [
-      {
-        ...completeDocument(),
-        photos: [
-          { ...completeDocument().photos[0], alt: ' ' },
-          completeDocument().photos[1],
-        ],
-      },
-      'Každá publikovaná fotografie musí mít alternativní text.',
-    ],
-  ])('enforces publication requirements', (body, message) => {
-    expect(() => validateGalleryDocument(manifest, 'alpha', body)).toThrow(message);
-  });
-
-  test('allows empty text and no cover for a draft with the exact detected photo set', () => {
-    const draft = {
-      ...completeDocument(),
-      title: '',
-      introduction: '',
-      coverFilename: null,
-      status: 'draft',
-      photos: completeDocument().photos.map((photo) => ({ ...photo, alt: '' })),
-    };
-
-    expect(validateGalleryDocument(manifest, 'alpha', draft)).toEqual(draft);
-  });
-
-  test('rejects publication of an empty folder', () => {
-    expect(() =>
-      validateGalleryDocument(manifest, 'empty', {
-        title: 'Prázdná',
-        introduction: 'Bez fotografií',
-        coverFilename: null,
-        order: 1,
-        status: 'published',
-        purgeStaleMetadata: false,
-        photos: [],
-      }),
-    ).toThrow('Publikovaná galerie musí obsahovat alespoň jednu fotografii.');
-  });
-
-  test('uses a typed client-safe validation error', () => {
-    try {
-      validateGalleryDocument(manifest, 'missing', completeDocument());
-      throw new Error('expected validation to fail');
-    } catch (error) {
-      expect(error).toBeInstanceOf(GalleryValidationError);
-      expect(error).toMatchObject({ status: 400 });
-    }
+    ['Toulky krajinou', 'toulky-krajinou'],
+    ['  Žluťoučký kůň — 2026!  ', 'zlutoucky-kun-2026'],
+    ['日本', 'galerie'],
+    ['Order', 'order-2'],
+    ['Devel', 'devel-2'],
+    ['Hory', 'hory-3'],
+  ])('z názvu „%s“ vznikne %s', (title, key) => {
+    expect(createFolderKey(title, new Set(['hory', 'hory-2']))).toBe(key);
   });
 });
 
-describe('gallery ordering validation', () => {
-  test('accepts each detected folder exactly once', () => {
-    expect(validateGalleryOrder(manifest, { folderKeys: ['empty', 'alpha'] })).toEqual([
-      'empty',
-      'alpha',
-    ]);
+describe('validace požadavků', () => {
+  test('přijme publikovanou galerii i bez úvodu a popisků a ořízne mezery', () => {
+    expect(validateGalleryDocument(document)).toEqual({
+      ...document,
+      title: 'Hory',
+      photos: [{ id: 'a', alt: '', caption: 'Ráno' }, document.photos[1]],
+    });
   });
 
   test.each([
-    [{ folderKeys: ['alpha'] }, 'Pořadí musí obsahovat všechny složky galerií.'],
+    ['bez názvu', { title: ' ' }, 'název'],
+    ['s neznámým stavem', { status: 'hidden' }, 'stav'],
+    ['s cizím náhledem', { coverPhotoId: 'c' }, 'Náhled'],
     [
-      { folderKeys: ['alpha', 'alpha'] },
-      'Každá složka galerie smí být v pořadí pouze jednou.',
+      'publikovanou bez fotografií',
+      { photos: [], coverPhotoId: null },
+      'alespoň jednu',
     ],
-    [{ folderKeys: ['alpha', 'other'] }, 'Pořadí obsahuje neznámou složku galerie.'],
-  ])('rejects an inexact detected-folder set', (body, message) => {
-    expect(() => validateGalleryOrder(manifest, body)).toThrow(message);
+    [
+      's opakovanou fotografií',
+      { photos: [document.photos[0], document.photos[0]], coverPhotoId: null },
+      'jen jednou',
+    ],
+    ['s příliš dlouhým úvodem', { introduction: 'x'.repeat(2001) }, 'nejvýš 2000'],
+  ])('odmítne galerii %s', (_name, change, message) => {
+    expect(() => validateGalleryDocument({ ...document, ...change })).toThrow(message);
+  });
+
+  test('koncept smí být prázdný', () => {
+    expect(
+      validateGalleryDocument({
+        ...document,
+        status: 'draft',
+        photos: [],
+        coverPhotoId: null,
+      }).photos,
+    ).toEqual([]);
+  });
+
+  test('odmítne neplatná data ostatních požadavků', () => {
+    expect(() => validateTitle({ title: '' })).toThrow('Zadejte název');
+    expect(() => validateGalleryOrder({ folderKeys: ['a', 'a'] })).toThrow('Pořadí');
+    expect(() => validatePhotoIds({ ids: [] })).toThrow('Vyberte');
+    expect(() => validateUploadedPhotos({ photos: [] })).toThrow('žádné');
+    expect(() =>
+      validateUploadedPhotos({
+        photos: [{ name: 'a', full: { ...file, sha: '../../x' }, thumb: file }],
+      }),
+    ).toThrow('neplatný formát');
+    expect(() =>
+      validateUploadedPhotos({
+        photos: Array.from({ length: 41 }, () => ({
+          name: 'a',
+          full: file,
+          thumb: file,
+        })),
+      }),
+    ).toThrow('nejvýš 40');
   });
 });

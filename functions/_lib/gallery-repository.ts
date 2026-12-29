@@ -1,38 +1,42 @@
-import type { D1Database, D1PreparedStatement } from './d1';
+import type { D1Database } from './d1';
+import { ApiError } from './errors';
 import {
-  type GalleryAsset,
-  type GalleryAssetFolder,
+  createFolderKey,
   type GalleryDocument,
   type GalleryStatus,
-  validateGalleryDocument,
-  validateGalleryOrder,
+  type UploadedPhoto,
 } from './gallery-domain';
 
 interface GalleryRow {
   folder_key: string;
   title: string;
   introduction: string;
-  cover_filename: string | null;
+  cover_photo_id: string | null;
   sort_order: number;
   status: GalleryStatus;
-  metadata_configured: number;
 }
 
-interface PhotoMetadataRow {
+interface PhotoRow {
+  id: string;
   folder_key: string;
-  filename: string;
+  original_name: string;
+  file_path: string;
+  width: number;
+  height: number;
+  thumb_path: string;
+  thumb_width: number;
+  thumb_height: number;
   alt_text: string;
-  caption: string | null;
-  sort_order: number;
+  caption: string;
+  ready: number;
 }
 
 export interface PublicPhoto {
   id: string;
-  filename: string;
   url: string;
   width: number;
   height: number;
-  mimeType: GalleryAsset['mimeType'];
+  thumbUrl: string;
   alt: string;
   caption?: string;
 }
@@ -41,306 +45,370 @@ export interface PublicGallery {
   folderKey: string;
   title: string;
   introduction: string;
-  cover: PublicPhoto | null;
+  cover: PublicPhoto;
   photos: PublicPhoto[];
 }
 
 export interface AdminPhoto {
   id: string;
-  filename: string;
-  url: string | null;
-  width: number | null;
-  height: number | null;
-  mimeType: GalleryAsset['mimeType'] | null;
+  name: string;
+  thumbUrl: string;
+  width: number;
+  height: number;
   alt: string;
-  caption: string | null;
-  order: number;
-  missing: boolean;
+  caption: string;
+  ready: boolean;
 }
 
 export interface AdminGallery {
   folderKey: string;
   title: string;
   introduction: string;
-  coverFilename: string | null;
-  order: number;
   status: GalleryStatus;
-  configured: boolean;
-  folderMissing: boolean;
+  coverPhotoId: string | null;
   photos: AdminPhoto[];
-  warnings: string[];
 }
 
-const GALLERY_COLUMNS = `
-  folder_key, title, introduction, cover_filename, sort_order, status,
-  metadata_configured
-`;
-const PHOTO_COLUMNS = `
-  folder_key, filename, alt_text, caption, sort_order
-`;
-
-function publicPhoto(asset: GalleryAsset, metadata: PhotoMetadataRow): PublicPhoto {
-  return {
-    id: asset.filename,
-    filename: asset.filename,
-    url: asset.url,
-    width: asset.width,
-    height: asset.height,
-    mimeType: asset.mimeType,
-    alt: metadata.alt_text,
-    ...(metadata.caption === null ? {} : { caption: metadata.caption }),
-  };
+/** Fotografie s cestami v repozitáři, připravená k zápisu do databáze. */
+export interface NewPhoto {
+  id: string;
+  name: string;
+  filePath: string;
+  width: number;
+  height: number;
+  thumbPath: string;
+  thumbWidth: number;
+  thumbHeight: number;
 }
 
-function byOrderThenName<T extends { sort_order: number }>(
-  getName: (value: T) => string,
-): (left: T, right: T) => number {
-  return (left, right) =>
-    left.sort_order - right.sort_order || getName(left).localeCompare(getName(right));
+const GALLERY_COLUMNS =
+  'folder_key, title, introduction, cover_photo_id, sort_order, status';
+const PHOTO_COLUMNS = `id, folder_key, original_name, file_path, width, height,
+  thumb_path, thumb_width, thumb_height, alt_text, caption, ready`;
+
+export function describeNewPhotos(
+  folder: string,
+  photos: readonly UploadedPhoto[],
+  createId: () => string,
+): NewPhoto[] {
+  return photos.map((photo) => {
+    const id = createId();
+    const extension = (mimeType: string) =>
+      mimeType === 'image/webp' ? 'webp' : 'jpg';
+    return {
+      id,
+      name: photo.name,
+      filePath: `${folder}/${id}.${extension(photo.full.mimeType)}`,
+      width: photo.full.width,
+      height: photo.full.height,
+      thumbPath: `${folder}/${id}-nahled.${extension(photo.thumb.mimeType)}`,
+      thumbWidth: photo.thumb.width,
+      thumbHeight: photo.thumb.height,
+    };
+  });
 }
 
 export class GalleryRepository {
   constructor(
     private readonly database: D1Database,
-    private readonly manifest: readonly GalleryAssetFolder[],
+    private readonly photosBaseUrl: string,
   ) {}
 
-  private async readGalleries(publishedOnly = false): Promise<GalleryRow[]> {
-    const statement = this.database.prepare(
-      publishedOnly
-        ? `SELECT ${GALLERY_COLUMNS} FROM galleries WHERE status = ? ORDER BY sort_order, folder_key`
-        : `SELECT ${GALLERY_COLUMNS} FROM galleries ORDER BY sort_order, folder_key`,
-    );
-    const result = await (
-      publishedOnly ? statement.bind('published') : statement
-    ).all<GalleryRow>();
-    return [...result.results].sort(byOrderThenName((gallery) => gallery.folder_key));
+  private url(path: string): string {
+    return `${this.photosBaseUrl}/${path}`;
   }
 
-  private async readPhotoMetadata(): Promise<PhotoMetadataRow[]> {
+  private async galleryRows(where = '', ...values: unknown[]): Promise<GalleryRow[]> {
     const result = await this.database
       .prepare(
-        `SELECT ${PHOTO_COLUMNS} FROM photo_metadata ORDER BY folder_key, sort_order, filename`,
+        `SELECT ${GALLERY_COLUMNS} FROM galleries ${where} ORDER BY sort_order, folder_key`,
       )
-      .all<PhotoMetadataRow>();
+      .bind(...values)
+      .all<GalleryRow>();
     return result.results;
   }
 
+  private async photoRows(where = '', ...values: unknown[]): Promise<PhotoRow[]> {
+    const result = await this.database
+      .prepare(
+        `SELECT ${PHOTO_COLUMNS} FROM photos ${where} ORDER BY folder_key, sort_order, id`,
+      )
+      .bind(...values)
+      .all<PhotoRow>();
+    return result.results;
+  }
+
+  private publicGallery(row: GalleryRow, rows: PhotoRow[]): PublicGallery | null {
+    const photos = rows.map((photo, index): PublicPhoto => ({
+      id: photo.id,
+      url: this.url(photo.file_path),
+      width: photo.width,
+      height: photo.height,
+      thumbUrl: this.url(photo.thumb_path),
+      alt: photo.alt_text || photo.caption || `${row.title} – fotografie ${index + 1}`,
+      ...(photo.caption ? { caption: photo.caption } : {}),
+    }));
+    if (photos.length === 0) return null;
+    return {
+      folderKey: row.folder_key,
+      title: row.title,
+      introduction: row.introduction,
+      cover: photos.find((photo) => photo.id === row.cover_photo_id) ?? photos[0],
+      photos,
+    };
+  }
+
   async getPublicGalleries(): Promise<PublicGallery[]> {
-    const [galleryRows, photoRows] = await Promise.all([
-      this.readGalleries(true),
-      this.readPhotoMetadata(),
+    const [galleries, photos] = await Promise.all([
+      this.galleryRows("WHERE status = 'published'"),
+      this.photoRows(
+        `WHERE ready = 1 AND folder_key IN
+          (SELECT folder_key FROM galleries WHERE status = 'published')`,
+      ),
     ]);
-
-    return galleryRows.flatMap((galleryRow) => {
-      const folder = this.manifest.find(
-        (candidate) => candidate.folder === galleryRow.folder_key,
+    return galleries.flatMap((gallery) => {
+      const result = this.publicGallery(
+        gallery,
+        photos.filter((photo) => photo.folder_key === gallery.folder_key),
       );
-      if (!folder) return [];
-
-      const metadata = photoRows
-        .filter((photo) => photo.folder_key === galleryRow.folder_key)
-        .sort(byOrderThenName((photo) => photo.filename));
-      const photos = metadata.flatMap((photo) => {
-        const asset = folder.photos.find(
-          (candidate) => candidate.filename === photo.filename,
-        );
-        return asset ? [publicPhoto(asset, photo)] : [];
-      });
-      const cover =
-        galleryRow.cover_filename === null
-          ? null
-          : (photos.find((photo) => photo.filename === galleryRow.cover_filename) ??
-            null);
-
-      if (cover === null) return [];
-
-      return [
-        {
-          folderKey: galleryRow.folder_key,
-          title: galleryRow.title,
-          introduction: galleryRow.introduction,
-          cover,
-          photos,
-        },
-      ];
+      return result ? [result] : [];
     });
   }
 
   async getPublicGallery(folderKey: string): Promise<PublicGallery | null> {
-    const galleries = await this.getPublicGalleries();
-    return galleries.find((gallery) => gallery.folderKey === folderKey) ?? null;
+    const [galleries, photos] = await Promise.all([
+      this.galleryRows("WHERE status = 'published' AND folder_key = ?", folderKey),
+      this.photoRows('WHERE ready = 1 AND folder_key = ?', folderKey),
+    ]);
+    return galleries[0] ? this.publicGallery(galleries[0], photos) : null;
+  }
+
+  private adminGallery(row: GalleryRow, photos: PhotoRow[]): AdminGallery {
+    return {
+      folderKey: row.folder_key,
+      title: row.title,
+      introduction: row.introduction,
+      status: row.status,
+      coverPhotoId: row.cover_photo_id,
+      photos: photos.map((photo) => ({
+        id: photo.id,
+        name: photo.original_name,
+        thumbUrl: this.url(photo.thumb_path),
+        width: photo.width,
+        height: photo.height,
+        alt: photo.alt_text,
+        caption: photo.caption,
+        ready: photo.ready === 1,
+      })),
+    };
   }
 
   async getAdminCatalog(): Promise<AdminGallery[]> {
-    const [galleryRows, photoRows] = await Promise.all([
-      this.readGalleries(),
-      this.readPhotoMetadata(),
+    const [galleries, photos] = await Promise.all([
+      this.galleryRows(),
+      this.photoRows(),
     ]);
-    const manifestByFolder = new Map(
-      this.manifest.map((folder) => [folder.folder, folder]),
+    return galleries.map((gallery) =>
+      this.adminGallery(
+        gallery,
+        photos.filter((photo) => photo.folder_key === gallery.folder_key),
+      ),
     );
-    const galleryByFolder = new Map(
-      galleryRows.map((gallery) => [gallery.folder_key, gallery]),
-    );
-    const configuredKeys = galleryRows.map((gallery) => gallery.folder_key);
-    const metadataOnlyKeys = photoRows
-      .map((photo) => photo.folder_key)
-      .filter((folderKey) => !galleryByFolder.has(folderKey));
-    const unconfiguredKeys = this.manifest
-      .map((folder) => folder.folder)
-      .filter((folderKey) => !galleryByFolder.has(folderKey));
-    const folderKeys = [
-      ...new Set([...configuredKeys, ...metadataOnlyKeys, ...unconfiguredKeys]),
-    ];
-
-    return folderKeys.map((folderKey, fallbackOrder) => {
-      const folder = manifestByFolder.get(folderKey);
-      const row = galleryByFolder.get(folderKey);
-      const configured = row?.metadata_configured === 1;
-      const metadata = photoRows
-        .filter((photo) => photo.folder_key === folderKey)
-        .sort(byOrderThenName((photo) => photo.filename));
-      const metadataByFilename = new Map(
-        metadata.map((photo) => [photo.filename, photo]),
-      );
-      const detectedPhotos: AdminPhoto[] = (folder?.photos ?? []).map(
-        (asset, index) => {
-          const photo = metadataByFilename.get(asset.filename);
-          return {
-            id: asset.filename,
-            filename: asset.filename,
-            url: asset.url,
-            width: asset.width,
-            height: asset.height,
-            mimeType: asset.mimeType,
-            alt: photo?.alt_text ?? '',
-            caption: photo?.caption ?? null,
-            order: photo?.sort_order ?? index,
-            missing: false,
-          };
-        },
-      );
-      const stalePhotos: AdminPhoto[] = metadata
-        .filter(
-          (photo) => !folder?.photos.some((asset) => asset.filename === photo.filename),
-        )
-        .map((photo) => ({
-          id: photo.filename,
-          filename: photo.filename,
-          url: null,
-          width: null,
-          height: null,
-          mimeType: null,
-          alt: photo.alt_text,
-          caption: photo.caption,
-          order: photo.sort_order,
-          missing: true,
-        }));
-      const warnings: string[] = [];
-      if (!folder) {
-        warnings.push(`Složka galerie „${folderKey}“ chybí ve statických souborech.`);
-      }
-      for (const photo of stalePhotos) {
-        warnings.push(
-          `Soubor „${photo.filename}“ chybí ve složce galerie „${folderKey}“.`,
-        );
-      }
-      if (
-        row?.cover_filename &&
-        !folder?.photos.some((photo) => photo.filename === row.cover_filename)
-      ) {
-        warnings.push(
-          `Náhledový soubor „${row.cover_filename}“ není ve složce galerie „${folderKey}“.`,
-        );
-      }
-      if (!configured) {
-        warnings.push(`Složka galerie „${folderKey}“ nemá nastavená metadata.`);
-      }
-
-      return {
-        folderKey,
-        title: row?.title ?? '',
-        introduction: row?.introduction ?? '',
-        coverFilename: row?.cover_filename ?? null,
-        order: row?.sort_order ?? galleryRows.length + fallbackOrder,
-        status: row?.status ?? 'draft',
-        configured,
-        folderMissing: !folder,
-        photos: [...detectedPhotos, ...stalePhotos].sort(
-          (left, right) =>
-            left.order - right.order || left.filename.localeCompare(right.filename),
-        ),
-        warnings,
-      };
-    });
   }
 
-  async updateGallery(folderKey: string, body: unknown): Promise<GalleryDocument> {
-    const document = validateGalleryDocument(this.manifest, folderKey, body);
-    const statements: D1PreparedStatement[] = [
+  async getAdminGallery(folderKey: string): Promise<AdminGallery> {
+    const [galleries, photos] = await Promise.all([
+      this.galleryRows('WHERE folder_key = ?', folderKey),
+      this.photoRows('WHERE folder_key = ?', folderKey),
+    ]);
+    if (!galleries[0]) throw new ApiError(404, 'Galerie nebyla nalezena.');
+    return this.adminGallery(galleries[0], photos);
+  }
+
+  async createGallery(title: string): Promise<AdminGallery> {
+    const galleries = await this.galleryRows();
+    const folderKey = createFolderKey(
+      title,
+      new Set(galleries.map((gallery) => gallery.folder_key)),
+    );
+    const sortOrder =
+      Math.max(-1, ...galleries.map((gallery) => gallery.sort_order)) + 1;
+    await this.database
+      .prepare(
+        `INSERT INTO galleries (folder_key, title, introduction, sort_order, status)
+         VALUES (?, ?, '', ?, 'draft')`,
+      )
+      .bind(folderKey, title, sortOrder)
+      .run();
+    return this.getAdminGallery(folderKey);
+  }
+
+  async updateGallery(
+    folderKey: string,
+    document: GalleryDocument,
+  ): Promise<AdminGallery> {
+    const current = await this.getAdminGallery(folderKey);
+    const currentIds = new Set(current.photos.map((photo) => photo.id));
+    if (
+      currentIds.size !== document.photos.length ||
+      document.photos.some((photo) => !currentIds.has(photo.id))
+    ) {
+      throw new ApiError(
+        409,
+        'Fotografie v galerii se mezitím změnily. Obnovte stránku a úpravy zopakujte.',
+      );
+    }
+    // Fotografie jdou jedním dotazem: D1 zdarma povolí jen 50 dotazů na požadavek.
+    await this.database.batch([
       this.database
         .prepare(
-          `INSERT INTO galleries (
-            folder_key, title, introduction, cover_filename, sort_order, status,
-            metadata_configured
-          ) VALUES (?, ?, ?, ?, ?, ?, 1)
-          ON CONFLICT(folder_key) DO UPDATE SET
-            title = excluded.title,
-            introduction = excluded.introduction,
-            cover_filename = excluded.cover_filename,
-            sort_order = excluded.sort_order,
-            status = excluded.status,
-            metadata_configured = 1`,
+          `UPDATE galleries
+           SET title = ?, introduction = ?, status = ?, cover_photo_id = ?
+           WHERE folder_key = ?`,
         )
         .bind(
-          folderKey,
           document.title,
           document.introduction,
-          document.coverFilename,
-          document.order,
           document.status,
+          document.coverPhotoId,
+          folderKey,
         ),
-      ...(document.purgeStaleMetadata
-        ? [
-            this.database
-              .prepare('DELETE FROM photo_metadata WHERE folder_key = ?')
-              .bind(folderKey),
-          ]
-        : []),
-      ...document.photos.map((photo) =>
-        this.database
-          .prepare(
-            `INSERT INTO photo_metadata (
-              folder_key, filename, alt_text, caption, sort_order
-            ) VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(folder_key, filename) DO UPDATE SET
-              alt_text = excluded.alt_text,
-              caption = excluded.caption,
-              sort_order = excluded.sort_order`,
-          )
-          .bind(folderKey, photo.filename, photo.alt, photo.caption, photo.order),
-      ),
-    ];
-
-    await this.database.batch(statements);
-    return document;
-  }
-
-  async updateGalleryOrder(body: unknown): Promise<string[]> {
-    const folderKeys = validateGalleryOrder(this.manifest, body);
-    const statements = folderKeys.map((folderKey, order) =>
       this.database
         .prepare(
-          `INSERT INTO galleries (
-            folder_key, title, introduction, cover_filename, sort_order, status,
-            metadata_configured
-          ) VALUES (?, '', '', NULL, ?, 'draft', 0)
-          ON CONFLICT(folder_key) DO UPDATE SET sort_order = excluded.sort_order`,
+          `UPDATE photos
+           SET alt_text = changes.alt, caption = changes.caption,
+             sort_order = changes.sort_order
+           FROM (
+             SELECT value ->> 'id' AS id, value ->> 'alt' AS alt,
+               value ->> 'caption' AS caption, key AS sort_order
+             FROM json_each(?)
+           ) AS changes
+           WHERE photos.id = changes.id AND photos.folder_key = ?`,
         )
-        .bind(folderKey, order),
-    );
-    await this.database.batch(statements);
-    return folderKeys;
+        .bind(JSON.stringify(document.photos), folderKey),
+    ]);
+    return this.getAdminGallery(folderKey);
+  }
+
+  async updateGalleryOrder(folderKeys: readonly string[]): Promise<void> {
+    const existing = new Set((await this.galleryRows()).map((row) => row.folder_key));
+    if (
+      existing.size !== folderKeys.length ||
+      folderKeys.some((folderKey) => !existing.has(folderKey))
+    ) {
+      throw new ApiError(
+        409,
+        'Seznam galerií se mezitím změnil. Obnovte stránku a zkuste to znovu.',
+      );
+    }
+    await this.database
+      .prepare(
+        `UPDATE galleries SET sort_order = positions.key
+         FROM (SELECT key, value FROM json_each(?)) AS positions
+         WHERE galleries.folder_key = positions.value`,
+      )
+      .bind(JSON.stringify(folderKeys))
+      .run();
+  }
+
+  async addPhotos(
+    folderKey: string,
+    photos: readonly NewPhoto[],
+  ): Promise<AdminGallery> {
+    await this.database.batch([
+      this.database
+        .prepare(
+          `INSERT INTO photos (
+             id, folder_key, original_name, file_path, width, height,
+             thumb_path, thumb_width, thumb_height, sort_order
+           )
+           SELECT value ->> 'id', ?1, value ->> 'name', value ->> 'filePath',
+             value ->> 'width', value ->> 'height', value ->> 'thumbPath',
+             value ->> 'thumbWidth', value ->> 'thumbHeight',
+             key + (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM photos WHERE folder_key = ?1)
+           FROM json_each(?2)`,
+        )
+        .bind(folderKey, JSON.stringify(photos)),
+      this.database
+        .prepare(
+          `UPDATE galleries SET cover_photo_id = ?
+           WHERE folder_key = ? AND cover_photo_id IS NULL`,
+        )
+        .bind(photos[0].id, folderKey),
+    ]);
+    return this.getAdminGallery(folderKey);
+  }
+
+  /** Cesty souborů vybraných fotografií, nebo celé galerie. */
+  async photoFiles(folderKey: string, ids?: readonly string[]): Promise<string[]> {
+    const wanted = ids && new Set(ids);
+    const rows = await this.photoRows('WHERE folder_key = ?', folderKey);
+    return rows
+      .filter((photo) => !wanted || wanted.has(photo.id))
+      .flatMap((photo) => [photo.file_path, photo.thumb_path]);
+  }
+
+  async deletePhotos(folderKey: string, ids: readonly string[]): Promise<AdminGallery> {
+    await this.database.batch([
+      this.database
+        .prepare(
+          `DELETE FROM photos
+           WHERE folder_key = ? AND id IN (SELECT value FROM json_each(?))`,
+        )
+        .bind(folderKey, JSON.stringify(ids)),
+      this.database
+        .prepare(
+          `UPDATE galleries
+           SET cover_photo_id = (
+             SELECT id FROM photos WHERE folder_key = ?1 ORDER BY sort_order, id LIMIT 1
+           )
+           WHERE folder_key = ?1
+             AND cover_photo_id NOT IN (SELECT id FROM photos WHERE folder_key = ?1)`,
+        )
+        .bind(folderKey),
+      this.database
+        .prepare(
+          `UPDATE galleries SET status = 'draft'
+           WHERE folder_key = ?1 AND status = 'published'
+             AND NOT EXISTS (SELECT 1 FROM photos WHERE folder_key = ?1)`,
+        )
+        .bind(folderKey),
+    ]);
+    return this.getAdminGallery(folderKey);
+  }
+
+  async deleteGallery(folderKey: string): Promise<void> {
+    await this.database.batch([
+      this.database.prepare('DELETE FROM photos WHERE folder_key = ?').bind(folderKey),
+      this.database
+        .prepare('DELETE FROM photo_metadata WHERE folder_key = ?')
+        .bind(folderKey),
+      this.database
+        .prepare('DELETE FROM galleries WHERE folder_key = ?')
+        .bind(folderKey),
+    ]);
+  }
+
+  async pendingPhotos(limit: number): Promise<Array<{ id: string; urls: string[] }>> {
+    const result = await this.database
+      .prepare(
+        `SELECT id, file_path, thumb_path FROM photos
+         WHERE ready = 0 ORDER BY rowid LIMIT ?`,
+      )
+      .bind(limit)
+      .all<Pick<PhotoRow, 'id' | 'file_path' | 'thumb_path'>>();
+    return result.results.map((photo) => ({
+      id: photo.id,
+      urls: [this.url(photo.file_path), this.url(photo.thumb_path)],
+    }));
+  }
+
+  async markReady(ids: readonly string[]): Promise<void> {
+    await this.database
+      .prepare(
+        'UPDATE photos SET ready = 1 WHERE id IN (SELECT value FROM json_each(?))',
+      )
+      .bind(JSON.stringify(ids))
+      .run();
   }
 }
