@@ -6,6 +6,7 @@ import { chosenHero } from './admin-hero';
 import { prepareInBackground } from './admin-image-client';
 import type { PreparedImage } from './admin-images';
 import { renderOverview } from './admin-overview';
+import { TextsEditor } from './admin-texts';
 import type { AdminGallery } from './admin-types';
 import './admin.css';
 
@@ -23,6 +24,8 @@ export interface AdminApp {
 
 const PENDING_CHECK_MS = 10_000;
 const MESSAGE_MS = 6_000;
+/** Obrazovka s texty stránek; klíč galerie dvojtečku obsahovat nemůže. */
+const TEXTS = ':texty';
 const LOGIN_URL = '/api/auth/login';
 
 const LOGIN_ERRORS: Record<string, string> = {
@@ -43,6 +46,7 @@ class AdminController implements AdminApp, EditorHost {
   private readonly tasks = new Set<Promise<void>>();
   private galleries: AdminGallery[] = [];
   private current: GalleryEditor | null = null;
+  private texts: TextsEditor | null = null;
   private shown: string | null | undefined;
   private queue: Promise<unknown> = Promise.resolve();
   private pendingTimer: number | undefined;
@@ -56,7 +60,7 @@ class AdminController implements AdminApp, EditorHost {
     this.content = page.querySelector<HTMLElement>('[data-admin-content]')!;
     this.account = document.querySelector<HTMLElement>('[data-admin-account]');
     window.addEventListener('beforeunload', (event) => {
-      const unsaved = [...this.editors.values()].some((editor) => editor.unsaved);
+      const unsaved = this.screens().some((screen) => screen.unsaved);
       if (unsaved || this.tasks.size > 0) event.preventDefault();
     });
     window.addEventListener('hashchange', () => this.openFromAddress());
@@ -72,6 +76,7 @@ class AdminController implements AdminApp, EditorHost {
       const catalog = await this.api.catalog();
       this.galleries = catalog.galleries;
       this.heroPhotoId = catalog.heroPhotoId;
+      this.texts = new TextsEditor(this, catalog.texts);
       this.message('');
       this.renderAccount(catalog.login, catalog.testing);
       this.openFromAddress();
@@ -90,9 +95,17 @@ class AdminController implements AdminApp, EditorHost {
 
   async whenIdle(): Promise<void> {
     do {
-      await Promise.all([...this.editors.values()].map((editor) => editor.flush()));
+      await this.flushAll();
       await Promise.all(this.tasks);
     } while (this.tasks.size > 0);
+  }
+
+  private screens(): Array<GalleryEditor | TextsEditor> {
+    return [...this.editors.values(), ...(this.texts ? [this.texts] : [])];
+  }
+
+  private async flushAll(): Promise<void> {
+    await Promise.all(this.screens().map((screen) => screen.flush()));
   }
 
   // --- zprávy ---
@@ -250,14 +263,17 @@ class AdminController implements AdminApp, EditorHost {
   }
 
   private openFromAddress(): void {
-    const key = new URLSearchParams(window.location.hash.slice(1)).get('galerie');
+    const address = new URLSearchParams(window.location.hash.slice(1));
+    const key = address.get('galerie');
     const gallery = key ? this.find(key) : undefined;
-    const target = gallery?.folderKey ?? null;
+    const texts = address.has('texty') ? this.texts : null;
+    const target = texts ? TEXTS : (gallery?.folderKey ?? null);
     if (this.shown === target) return;
-    void this.current?.flush();
+    void this.flushAll();
     this.shown = target;
     this.current = null;
-    if (gallery) {
+    if (texts) this.content.replaceChildren(texts.root);
+    else if (gallery) {
       let editor = this.editors.get(gallery.folderKey);
       if (!editor) {
         editor = new GalleryEditor(this, gallery);
@@ -267,6 +283,7 @@ class AdminController implements AdminApp, EditorHost {
       this.content.replaceChildren(editor.root);
     } else this.renderOverview();
     document.documentElement.scrollTop = 0;
+    texts?.scrollTo(address.get('texty'));
   }
 
   private renderOverview(): void {
@@ -275,6 +292,11 @@ class AdminController implements AdminApp, EditorHost {
         galleries: this.galleries,
         heroPhotoId: this.heroPhotoId,
         onResetHero: () => this.setHero(null),
+        text: (key) => this.texts?.text(key) ?? '',
+        onTexts: (page) => {
+          window.location.hash = `texty=${page}`;
+          this.openFromAddress();
+        },
         onOpen: (folderKey) => this.open(folderKey),
         onCreate: (title) => this.createGallery(title),
         onOrder: (folderKeys) => this.saveOrder(folderKeys),
@@ -361,10 +383,11 @@ class AdminController implements AdminApp, EditorHost {
 
   private logout(): void {
     void this.run(async () => {
-      await Promise.all([...this.editors.values()].map((editor) => editor.flush()));
+      await this.flushAll();
       await this.api.logout();
       window.clearInterval(this.pendingTimer);
       this.editors.clear();
+      this.texts = null;
       this.current = null;
       this.shown = undefined;
       this.renderLogin();

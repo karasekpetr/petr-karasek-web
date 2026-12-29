@@ -6,6 +6,7 @@ import {
   type GalleryStatus,
   type UploadedPhoto,
 } from './gallery-domain';
+import { isSiteTextKey, type SiteTexts, textRule } from './site-texts';
 
 interface GalleryRow {
   folder_key: string;
@@ -205,6 +206,32 @@ export class GalleryRepository {
       .prepare('UPDATE site_settings SET hero_photo_id = ?')
       .bind(photoId)
       .run();
+  }
+
+  async getSiteTexts(): Promise<SiteTexts> {
+    const { results } = await this.database
+      .prepare('SELECT text_key, value FROM site_texts')
+      .all<{ text_key: string; value: string }>();
+    return Object.fromEntries(
+      results
+        .filter((row) => isSiteTextKey(row.text_key))
+        .map((row) => [row.text_key, row.value]),
+    );
+  }
+
+  /** Prázdný nebo původní text se neukládá, stránka pak ukazuje své vlastní znění. */
+  async saveSiteTexts(texts: SiteTexts): Promise<void> {
+    const statements = Object.entries(texts).map(([key, value]) =>
+      isSiteTextKey(key) && value && value !== textRule(key).original
+        ? this.database
+            .prepare(
+              `INSERT INTO site_texts (text_key, value) VALUES (?, ?)
+               ON CONFLICT (text_key) DO UPDATE SET value = excluded.value`,
+            )
+            .bind(key, value)
+        : this.database.prepare('DELETE FROM site_texts WHERE text_key = ?').bind(key),
+    );
+    if (statements.length > 0) await this.database.batch(statements);
   }
 
   getPublicGallery(folderKey: string): Promise<PublicGallery | null> {

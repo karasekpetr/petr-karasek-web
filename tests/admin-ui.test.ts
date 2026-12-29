@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { SITE_TEXTS } from '../functions/_lib/site-texts';
 import { createAdminApp } from '../src/admin';
 import { fitInside } from '../src/admin-images';
-import type { AdminGallery, AdminPhoto } from '../src/admin-types';
+import type { AdminGallery, AdminPhoto, AdminText } from '../src/admin-types';
 
 function photo(id: string, change: Partial<AdminPhoto> = {}): AdminPhoto {
   return {
@@ -27,6 +28,7 @@ interface Call {
 
 let galleries: AdminGallery[];
 let heroPhotoId: string | null;
+let texts: Record<string, AdminText>;
 let calls: Call[];
 let failure: { url: string; status: number; error: string } | null;
 let confirmed: boolean;
@@ -47,7 +49,7 @@ async function request(
   const key = url.match(/galleries\/([^/]+)/)?.[1];
   const gallery = galleries.find((candidate) => candidate.folderKey === key);
   if (url === '/api/admin/catalog') {
-    return Response.json({ login: 'karasekpetr', heroPhotoId, galleries });
+    return Response.json({ login: 'karasekpetr', heroPhotoId, texts, galleries });
   }
   if (url === '/api/admin/hero') {
     heroPhotoId = body.photoId;
@@ -193,6 +195,12 @@ beforeEach(() => {
   failure = null;
   confirmed = true;
   heroPhotoId = null;
+  texts = Object.fromEntries(
+    Object.entries(SITE_TEXTS).map(([key, { original, max }]) => [
+      key,
+      { value: original, original, max },
+    ]),
+  );
   onPrepare = () => undefined;
   galleries = [
     {
@@ -539,7 +547,7 @@ describe('fotka v záhlaví webu', () => {
     query('[data-reset-hero]').click();
     await app.whenIdle();
     expect(heroPhotoId).toBeNull();
-    expect(summary().textContent).toContain('Automaticky');
+    expect(summary().textContent).toContain('úvodní fotka první galerie');
     expect(image()).toContain('/a-nahled');
   });
 
@@ -565,7 +573,112 @@ describe('fotka v záhlaví webu', () => {
     await app.whenIdle();
     window.location.hash = '';
     window.dispatchEvent(new Event('hashchange'));
-    expect(query('[data-hero-summary]').textContent).toContain('Automaticky');
+    expect(query('[data-hero-summary]').textContent).toContain(
+      'úvodní fotka první galerie',
+    );
+  });
+});
+
+describe('texty stránek', () => {
+  test('z přehledu se otevřou všechny texty i s limity a zpátky vede tlačítko', async () => {
+    texts['about-lead'].value = 'Upravený úvod.';
+    await start();
+    query('[data-texts]').click();
+    expect(window.location.hash).toBe('#texty=uvod');
+    const fields = [
+      ...document.querySelectorAll<HTMLInputElement>('.admin-texts [name]'),
+    ];
+    expect(fields.map((item) => item.name).sort()).toEqual(Object.keys(texts).sort());
+    expect(fields.every((item) => item.maxLength === texts[item.name].max)).toBe(true);
+    expect(query<HTMLTextAreaElement>('[name="about-lead"]').value).toBe(
+      'Upravený úvod.',
+    );
+    query('[data-back]').click();
+    query('.admin-overview');
+  });
+
+  test('texty jsou v přehledu nad galeriemi a ukazují současné znění', async () => {
+    const app = await start();
+    expect(
+      [...document.querySelectorAll('.admin-overview h1')].map(
+        (item) => item.textContent,
+      ),
+    ).toEqual(['Texty', 'Galerie']);
+    const card = (page: string) => query(`.admin-page-card[data-page="${page}"]`);
+    expect(card('uvod').textContent).toContain('Světlo.');
+
+    card('o-mne').querySelector<HTMLElement>('[data-texts]')!.click();
+    expect(window.location.hash).toBe('#texty=o-mne');
+    type('[name="about-title-1"]', 'Hledám.');
+    query('[data-back]').click();
+    await app.whenIdle();
+    expect(card('o-mne').textContent).toContain('Hledám.');
+    expect(card('o-mne').textContent).toContain(SITE_TEXTS['about-lead'].original);
+  });
+
+  test('přehled bez galerií nabídne texty i založení galerie', async () => {
+    galleries = [];
+    await start();
+    expect(query('[data-hero-summary]').querySelector('img')).toBeNull();
+    expect(query('[data-hero-summary]').textContent).toContain('až bude na webu');
+    expect(document.querySelectorAll('[data-texts]')).toHaveLength(2);
+    query('[data-create-gallery]');
+  });
+
+  test('uloží jen změněné texty, a to jedním požadavkem', async () => {
+    const app = await start('#texty');
+    type('[name="home-title-1"]', 'Ticho.');
+    type('[name="about-body"]', 'Nový text.');
+    expect(query('[data-save-state]').textContent).toBe('Ukládám…');
+    await app.whenIdle();
+    expect(saves()).toEqual([
+      {
+        method: 'PUT',
+        url: '/api/admin/texts',
+        body: { texts: { 'home-title-1': 'Ticho.', 'about-body': 'Nový text.' } },
+      },
+    ]);
+    expect(query('[data-save-state]').textContent).toBe('Uloženo');
+  });
+
+  test('vymazané pole po opuštění ukáže původní text', async () => {
+    texts['home-title-1'].value = 'Ticho.';
+    const app = await start('#texty');
+    type('[name="home-title-1"]', '');
+    query('[name="home-title-1"]').dispatchEvent(new Event('blur'));
+    await app.whenIdle();
+    expect(query<HTMLInputElement>('[name="home-title-1"]').value).toBe('Světlo.');
+    expect(last().body).toEqual({ texts: { 'home-title-1': 'Světlo.' } });
+  });
+
+  test('po selhání nic neztratí a novější znění má přednost', async () => {
+    const app = await start('#texty');
+    failure = { url: 'texts', status: 500, error: 'Databáze neodpovídá.' };
+    type('[name="about-lead"]', 'První.');
+    type('[name="home-lead"]', 'Věta.');
+    await app.whenIdle().catch(() => undefined);
+    expect(status()).toContain('Databáze neodpovídá.');
+    expect(query('[data-save-state]').textContent).toContain('Neuloženo');
+    failure = null;
+    type('[name="about-lead"]', 'Druhé.');
+    await app.whenIdle();
+    expect(last().body).toEqual({
+      texts: { 'about-lead': 'Druhé.', 'home-lead': 'Věta.' },
+    });
+  });
+
+  test('odchod rozepsané texty uloží a náhled otevře až uloženou stránku', async () => {
+    const app = await start('#texty');
+    type('[name="about-title-1"]', 'Hledám.');
+    query('[data-preview="/about"]').click();
+    await vi.waitFor(() => query('iframe'));
+    expect(last().url).toBe('/api/admin/texts');
+    expect(query<HTMLIFrameElement>('iframe').getAttribute('src')).toBe('/about');
+    query('dialog [data-close]').click();
+    type('[name="about-title-1"]', 'Vidím.');
+    query('[data-back]').click();
+    await app.whenIdle();
+    expect(last().body).toEqual({ texts: { 'about-title-1': 'Vidím.' } });
   });
 });
 
