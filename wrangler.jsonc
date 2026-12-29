@@ -16,6 +16,8 @@
     // Číselná ID GitHub účtů s přístupem do administrace, oddělená čárkou.
     // 317576785 = karasekpetr; ID zjistíte na https://api.github.com/users/<jméno>
     "ADMIN_GITHUB_IDS": "317576785",
+    // Veřejné ID aplikace na GitHubu; tajný klíč patří do secrets, ne sem.
+    "GITHUB_CLIENT_ID": "Iv23liRpcOSp4BV9Hi3X",
     "PHOTOS_REPOSITORY": "karasekpetr/photos",
     "PHOTOS_BASE_URL": "https://uloziste-fotek.petrkarasek.workers.dev",
     // Ostrý web ukládá do kořene úložiště, testovací do vlastní složky.
@@ -36,6 +38,7 @@
       "vars": {
         "ENVIRONMENT": "devel",
         "ADMIN_GITHUB_IDS": "317576785",
+        "GITHUB_CLIENT_ID": "Iv23liRpcOSp4BV9Hi3X",
         "PHOTOS_REPOSITORY": "karasekpetr/photos",
         "PHOTOS_BASE_URL": "https://uloziste-fotek.petrkarasek.workers.dev",
         "PHOTOS_FOLDER": "devel",
