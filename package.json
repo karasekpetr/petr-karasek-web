@@ -7,14 +7,14 @@
     "generate:gallery-manifest": "node scripts/generate-gallery-manifest.mjs",
     "pretest": "npm run generate:gallery-manifest",
     "prebuild": "npm run generate:gallery-manifest",
-    "dev": "npm run build && wrangler pages dev dist --d1 DB=00000000-0000-0000-0000-000000000000 --compatibility-date 2026-08-16",
-    "build": "tsc --noEmit && vite build",
+    "dev": "npm run build && wrangler dev",
+    "build": "tsc --noEmit && vite build && npm run build:worker",
+    "build:worker": "wrangler pages functions build --outdir build/worker",
+    "deploy": "npm run build && wrangler deploy",
     "test": "vitest run",
     "lint": "eslint . && prettier --check .",
-    "pages:dev": "npm run dev",
-    "pages:functions:build": "wrangler pages functions build --outdir .wrangler/functions-build",
-    "d1:migrate:local": "wrangler d1 migrations apply DB --local --config wrangler.example.jsonc",
-    "d1:migrate:remote": "wrangler d1 migrations apply DB --remote --config wrangler.jsonc"
+    "d1:migrate:local": "wrangler d1 migrations apply DB --local",
+    "d1:migrate:remote": "wrangler d1 migrations apply DB --remote"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

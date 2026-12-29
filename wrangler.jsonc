@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Název musí odpovídat projektu v Cloudflare, jinak automatický build selže.
+  "name": "foto",
+  // Soubor vzniká při `npm run build` kompilací adresáře functions/.
+  "main": "./build/worker/index.js",
+  "compatibility_date": "2026-08-16",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "petr-karasek-gallery",
+      "database_id": "6a5a4494-224e-42b2-9477-252e69802059",
+      "migrations_dir": "migrations",
+    },
+  ],
+}

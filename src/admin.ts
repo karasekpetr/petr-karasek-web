@@ -659,7 +659,8 @@ class AdminAppController implements AdminApp {
 
 export function createAdminApp(
   root: Document,
-  request: RequestFunction = fetch,
+  // Nativní fetch nesmí být volán jako metoda jiného objektu (Illegal invocation).
+  request: RequestFunction = (input, init) => fetch(input, init),
   confirmArchive: ConfirmFunction = (message) => window.confirm(message),
 ): AdminApp {
   return new AdminAppController(root, request, confirmArchive);

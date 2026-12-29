@@ -3,7 +3,7 @@ import prettier from 'eslint-config-prettier';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist', 'coverage', '.wrangler'] },
+  { ignores: ['dist', 'build', 'coverage', '.wrangler'] },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
   prettier,

@@ -154,6 +154,7 @@ function form(folderKey: string): HTMLFormElement {
 afterEach(() => {
   document.body.innerHTML = '';
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('administrace galerií', () => {
@@ -181,6 +182,24 @@ describe('administrace galerií', () => {
     expect(document.body.textContent).toContain('Klíč složky: toulky-krajinou');
     expect(document.body.textContent).toContain('Alternativní text');
     expect(document.body.textContent).toContain('Ukázkové upozornění');
+  });
+
+  test('výchozí požadavek nevolá nativní fetch jako metodu administrace', async () => {
+    const { createAdminApp } = await import('../src/admin');
+    adminMarkup();
+    vi.stubGlobal('fetch', async function (this: unknown) {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError(
+          "Failed to execute 'fetch' on 'Window': Illegal invocation",
+        );
+      }
+      return Response.json({ galleries: catalog });
+    });
+
+    await createAdminApp(document).load();
+
+    expect(document.querySelectorAll('[data-gallery-form]')).toHaveLength(2);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
   test('rozliší chybu přihlášení od síťové chyby katalogu', async () => {
