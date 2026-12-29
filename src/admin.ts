@@ -4,7 +4,8 @@ import {
   type RequestFunction,
   type UploadedPhoto,
 } from './admin-api';
-import { prepareImage, type PreparedImage } from './admin-images';
+import { prepareInBackground } from './admin-image-client';
+import type { PreparedImage } from './admin-images';
 import type { AdminGallery, AdminPhoto, GalleryStatus } from './admin-types';
 import { formatPhotoCount } from './format';
 import './admin.css';
@@ -110,7 +111,7 @@ class AdminController implements AdminApp {
   constructor(page: HTMLElement, options: AdminAppOptions) {
     this.api = new AdminApi(options.request ?? fetch);
     this.confirm = options.confirm ?? ((message) => window.confirm(message));
-    this.prepare = options.prepare ?? prepareImage;
+    this.prepare = options.prepare ?? prepareInBackground;
     this.status = page.querySelector<HTMLElement>('[data-admin-status]')!;
     this.content = page.querySelector<HTMLElement>('[data-admin-content]')!;
     window.addEventListener('beforeunload', (event) => {
@@ -120,7 +121,7 @@ class AdminController implements AdminApp {
   }
 
   async load(): Promise<void> {
-    this.message('Načítám galerie…');
+    this.progress('Načítám galerie…');
     try {
       const catalog = await this.api.catalog();
       this.login = catalog.login;
@@ -154,11 +155,34 @@ class AdminController implements AdminApp {
     );
   }
 
+  /**
+   * Točítko s popisem běžící operace, se známým podílem (0–1) i ukazatel průběhu.
+   * Mění se na místě, jinak by se animace s každým krokem trhala.
+   */
+  private progress(text: string, ratio?: number): void {
+    if (!this.status.querySelector('[data-progress-text]')) {
+      this.status.className = 'admin-status admin-status--progress';
+      this.status.setAttribute('role', 'status');
+      this.status.replaceChildren(
+        element('span', { className: 'admin-spinner', ariaHidden: 'true' }),
+        element('span', { dataset: { progressText: '' } }),
+        element('span', { ariaHidden: 'true', dataset: { progressPercent: '' } }),
+        element('progress', { max: 1, ariaLabel: 'Průběh nahrávání' }),
+      );
+    }
+    const percent = ratio === undefined ? '' : `${Math.round(ratio * 100)} %`;
+    this.status.querySelector('[data-progress-text]')!.textContent = text;
+    this.status.querySelector('[data-progress-percent]')!.textContent = percent;
+    const bar = this.status.querySelector('progress')!;
+    bar.hidden = ratio === undefined;
+    bar.value = ratio ?? 0;
+  }
+
   /** Spustí jednu operaci; během ní jsou ovládací prvky zamčené. */
   private run(progress: string, action: () => Promise<string>): void {
     if (this.busy) return;
     this.busy = true;
-    this.message(progress);
+    this.progress(progress);
     this.updateControls();
     this.running = (async () => {
       try {
@@ -499,6 +523,7 @@ class AdminController implements AdminApp {
         dataset: { pendingNotice: '' },
         hidden: count === 0,
       },
+      element('span', { className: 'admin-spinner', ariaHidden: 'true' }),
       `${formatPhotoCount(count)} se právě nasazuje na web. Objeví se tam samy, stránku můžete zavřít.`,
     );
   }
@@ -733,17 +758,21 @@ class AdminController implements AdminApp {
     this.run('Připravuji fotografie…', async () => {
       const failures: string[] = [];
       let added = 0;
+      // Každá fotografie má dva kroky (zmenšení, odeslání), každý zápis do galerie jeden.
+      const steps = files.length * 2 + Math.ceil(files.length / PHOTOS_PER_COMMIT);
       for (let start = 0; start < files.length; start += PHOTOS_PER_COMMIT) {
         const uploaded: UploadedPhoto[] = [];
         const previews: Blob[] = [];
         for (const [offset, file] of files
           .slice(start, start + PHOTOS_PER_COMMIT)
           .entries()) {
-          this.message(
-            `Nahrávám ${start + offset + 1} z ${files.length}: ${file.name}`,
-          );
+          const index = start + offset;
+          const step = index * 2 + start / PHOTOS_PER_COMMIT;
+          const label = `${index + 1} z ${files.length}: ${file.name}`;
+          this.progress(`Zmenšuji ${label}`, step / steps);
           try {
             const image = await this.prepare(file);
+            this.progress(`Nahrávám ${label}`, (step + 1) / steps);
             const [full, thumb] = await Promise.all([
               this.api.upload(image.full),
               this.api.upload(image.thumb),
@@ -756,7 +785,11 @@ class AdminController implements AdminApp {
           }
         }
         if (uploaded.length === 0) continue;
-        this.message('Zapisuji fotografie do galerie…');
+        const finished = Math.min(start + PHOTOS_PER_COMMIT, files.length);
+        this.progress(
+          'Ukládám fotografie do galerie…',
+          (finished * 2 + start / PHOTOS_PER_COMMIT) / steps,
+        );
         const saved = await this.api.addPhotos(folderKey, uploaded);
         this.replaceGallery(saved);
         if (this.draft?.folderKey === folderKey) {

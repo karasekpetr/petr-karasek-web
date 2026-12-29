@@ -18,15 +18,19 @@ export function fitInside(
   };
 }
 
-function draw(
-  source: ImageBitmap | HTMLCanvasElement,
-  maximum: number,
-): HTMLCanvasElement {
+type Canvas = HTMLCanvasElement | OffscreenCanvas;
+
+function createCanvas(width: number, height: number): Canvas {
+  // Ve vedlejším vlákně není document, starší prohlížeče zase neznají OffscreenCanvas.
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
+  return Object.assign(document.createElement('canvas'), { width, height });
+}
+
+function draw(source: ImageBitmap | Canvas, maximum: number): Canvas {
   const { width, height } = fitInside(source.width, source.height, maximum);
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext('2d');
+  const canvas = createCanvas(width, height);
+  const context = canvas.getContext('2d') as
+    CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   if (!context) throw new Error('Prohlížeč neumí obrázek zpracovat.');
   context.fillStyle = '#fff';
   context.fillRect(0, 0, width, height);
@@ -35,15 +39,12 @@ function draw(
   return canvas;
 }
 
-function encode(
-  canvas: HTMLCanvasElement,
-  type: string,
-  quality: number,
-): Promise<Blob | null> {
+function encode(canvas: Canvas, type: string, quality: number): Promise<Blob | null> {
+  if ('convertToBlob' in canvas) return canvas.convertToBlob({ type, quality });
   return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 }
 
-async function compress(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+async function compress(canvas: Canvas, quality: number): Promise<Blob> {
   const webp = await encode(canvas, 'image/webp', quality);
   if (webp?.type === 'image/webp') return webp;
   // Safari WebP zapisovat neumí a tiše vrátí PNG, proto záložní JPEG.

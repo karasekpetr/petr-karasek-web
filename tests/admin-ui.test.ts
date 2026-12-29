@@ -105,6 +105,9 @@ function type(selector: string, value: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+/** Zapíše stav ukazatele při každém kroku přípravy fotografie. */
+let onPrepare: () => void;
+
 async function start(hash = '') {
   window.location.hash = hash;
   document.body.innerHTML = `
@@ -116,6 +119,7 @@ async function start(hash = '') {
     request,
     confirm: () => confirmed,
     prepare: async (file) => {
+      onPrepare();
       if ((file as File).name.endsWith('.heic'))
         throw new Error('nepodporovaný formát');
       return {
@@ -145,6 +149,7 @@ beforeEach(() => {
   calls = [];
   failure = null;
   confirmed = true;
+  onPrepare = () => undefined;
   galleries = [
     {
       folderKey: 'hory',
@@ -288,6 +293,29 @@ describe('administrace galerií', () => {
     );
     expect(status()).toContain('Přidáno: 2 fotografie');
     expect(status()).toContain('telefon.heic (nepodporovaný formát)');
+  });
+
+  test('při nahrávání ukazuje točítko a rostoucí průběh', async () => {
+    const seen: Array<{ text: string; value: number; spinner: Element }> = [];
+    onPrepare = () =>
+      seen.push({
+        text: query('[data-progress-text]').textContent!,
+        value: query<HTMLProgressElement>('progress').value,
+        spinner: query('.admin-status .admin-spinner'),
+      });
+    const app = await start('galerie=hory');
+
+    await choose(app, ['1.jpg', 'telefon.heic', '3.jpg']);
+
+    expect(seen.map(({ text }) => text)).toEqual([
+      'Zmenšuji 1 z 3: 1.jpg',
+      'Zmenšuji 2 z 3: telefon.heic',
+      'Zmenšuji 3 z 3: 3.jpg',
+    ]);
+    expect(seen.map(({ value }) => value)).toEqual([0, 2 / 7, 4 / 7]);
+    // Stejný prvek po celou dobu, jinak by se animace trhala.
+    expect(new Set(seen.map(({ spinner }) => spinner)).size).toBe(1);
+    expect(document.querySelector('[data-admin-status] progress')).toBeNull();
   });
 
   test('sleduje nasazení nahraných fotek, aniž by přerušila psaní', async () => {
