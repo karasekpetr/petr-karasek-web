@@ -162,6 +162,49 @@ img {
     0 0 0 11rem rgb(242 240 233 / 1.2%);
 }
 
+/*
+ * Fotografie se směrem k textu rozplývá do pozadí. Nadpis tak leží na tmavé ploše
+ * bez ohledu na to, jak světlou fotku správce zvolí.
+ */
+.home-hero__photo {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 70%;
+  max-width: none;
+  height: 100%;
+  object-fit: cover;
+  animation: hero-in 900ms ease both;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent 6%,
+      rgb(0 0 0 / 10%) 26%,
+      rgb(0 0 0 / 55%) 46%,
+      #000 68%
+    ),
+    linear-gradient(to top, transparent 8%, #000 48%);
+  mask-composite: intersect;
+}
+
+.home-hero--photo::before {
+  display: none;
+}
+
+.home-hero--photo .discover-link,
+.site-header--home:has(+ main .home-hero--photo) :is(small, .site-nav) {
+  color: var(--text);
+}
+
+/* Ztmavení pod menu, které na úvodní stránce leží přes fotografii. */
+.home-hero--photo::after {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 11rem;
+  background: linear-gradient(rgb(11 11 10 / 82%) 25%, transparent);
+  content: '';
+}
+
 .home-hero__content,
 .discover-link {
   position: relative;
@@ -194,8 +237,8 @@ img {
 
 .home-hero h1 {
   max-width: 10ch;
-  font-size: clamp(4.5rem, 10.5vw, 10.5rem);
-  line-height: 0.76;
+  font-size: clamp(4.5rem, 10vw, 10rem);
+  line-height: 0.94;
 }
 
 .home-hero h1 em,
@@ -205,9 +248,9 @@ img {
 }
 
 .home-hero__lead {
-  max-width: 27rem;
-  margin: 2.5rem 0 0 clamp(0rem, 8vw, 8rem);
-  color: var(--muted);
+  max-width: min(27rem, 33vw);
+  margin: 2rem 0 0 clamp(0rem, 4vw, 4rem);
+  color: #b5b3ac;
   font-family: var(--serif);
   font-size: clamp(1.08rem, 1.5vw, 1.38rem);
   line-height: 1.55;
@@ -277,6 +320,7 @@ img {
 .justified-row {
   display: flex;
   width: 100%;
+  justify-content: center;
   margin-bottom: 12px;
 }
 
@@ -330,7 +374,7 @@ img {
   font-size: clamp(1.45rem, 2.7vw, 2.65rem);
   font-weight: 400;
   letter-spacing: -0.035em;
-  line-height: 1;
+  line-height: 1.05;
 }
 
 .gallery-card__content small {
@@ -376,10 +420,10 @@ img {
 .gallery-heading {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: clamp(2rem, 6vw, 7rem);
+  gap: clamp(2rem, 3.5vw, 4rem) clamp(2rem, 6vw, 7rem);
   max-width: 88rem;
   margin: 0 auto;
-  padding: clamp(4rem, 9vw, 9rem) clamp(0.5rem, 3vw, 3rem);
+  padding: clamp(2.5rem, 4vw, 4rem) clamp(0.5rem, 3vw, 3rem) clamp(2.5rem, 5vw, 5rem);
 }
 
 .back-link {
@@ -402,8 +446,8 @@ img {
 }
 
 .gallery-heading h1 {
-  font-size: clamp(3.7rem, 7vw, 7.3rem);
-  line-height: 0.88;
+  font-size: clamp(3.4rem, 6.5vw, 6.6rem);
+  line-height: 0.98;
 }
 
 .gallery-intro {
@@ -432,7 +476,9 @@ img {
   z-index: 100;
   inset: 0;
   display: grid;
-  grid-template-columns: minmax(3.5rem, 7vw) 1fr minmax(3.5rem, 7vw);
+  grid-template:
+    'previous figure next' 100% / minmax(3.5rem, 7vw) minmax(0, 1fr)
+    minmax(3.5rem, 7vw);
   align-items: center;
   background: rgb(5 5 4 / 97%);
   animation: lightbox-in 220ms ease both;
@@ -462,6 +508,30 @@ img {
   line-height: 0.6;
 }
 
+.lightbox__counter {
+  position: absolute;
+  top: 2.1rem;
+  left: 2rem;
+  margin: 0;
+  color: #aaa89f;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
+.lightbox--single .lightbox__counter,
+.lightbox--single .lightbox__navigation {
+  visibility: hidden;
+}
+
+.lightbox__navigation--previous {
+  grid-area: previous;
+}
+
+.lightbox__navigation--next {
+  grid-area: next;
+}
+
 .lightbox__navigation {
   height: 100%;
   padding: 0;
@@ -483,17 +553,27 @@ img {
 
 .lightbox__figure {
   display: grid;
-  height: 100vh;
+  height: 100%;
   margin: 0;
   padding: 4.5rem 0 2rem;
+  grid-area: figure;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
   place-items: center;
 }
 
-.lightbox__figure img {
+.lightbox__stage {
+  display: grid;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  container-type: size;
+  place-items: center;
+}
+
+/* Vejde se celá a nikdy se nezvětší nad svou velikost, malá fotka by byla rozmazaná. */
+.lightbox__stage img {
+  width: min(100cqw, var(--photo-width) * 1px, 100cqh * var(--photo-ratio));
+  aspect-ratio: var(--photo-ratio);
 }
 
 .lightbox__figure figcaption {
@@ -501,6 +581,38 @@ img {
   color: #aaa89f;
   font-family: var(--serif);
   font-size: 0.95rem;
+}
+
+.next-gallery {
+  display: grid;
+  margin-top: 1.5rem;
+  padding: clamp(2rem, 4vw, 3.5rem) clamp(0.5rem, 3vw, 3rem);
+  border-top: 1px solid var(--line);
+  align-items: baseline;
+  gap: 0.75rem 1.5rem;
+  grid-template-columns: 1fr auto;
+}
+
+.next-gallery .eyebrow {
+  margin: 0;
+  grid-column: 1 / -1;
+}
+
+.next-gallery strong {
+  font-family: var(--serif);
+  font-size: clamp(2rem, 4vw, 3.4rem);
+  font-weight: 400;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+
+.next-gallery > span:last-child {
+  font-size: 1.6rem;
+  transition: transform 250ms ease;
+}
+
+.next-gallery:hover > span:last-child {
+  transform: translateX(0.4rem);
 }
 
 .about-page {
@@ -518,7 +630,7 @@ img {
 
 .about-intro h1 {
   font-size: clamp(4rem, 8vw, 8.5rem);
-  line-height: 0.83;
+  line-height: 0.98;
 }
 
 .about-copy {
@@ -602,6 +714,12 @@ img {
   outline-offset: 4px;
 }
 
+@keyframes hero-in {
+  from {
+    opacity: 0;
+  }
+}
+
 @keyframes lightbox-in {
   from {
     opacity: 0;
@@ -614,12 +732,31 @@ img {
     min-height: 42rem;
   }
 
+  /* Na úzkém displeji je fotografie nahoře a text pod ní. */
+  .home-hero.home-hero--photo {
+    padding-top: min(21rem, 78vw);
+  }
+
+  .home-hero__photo {
+    width: 100%;
+    height: min(25rem, 94vw);
+    mask-image: linear-gradient(
+      to bottom,
+      #000 38%,
+      rgb(0 0 0 / 45%) 62%,
+      rgb(0 0 0 / 10%) 82%,
+      transparent
+    );
+    mask-composite: add;
+  }
+
   .home-hero h1 {
     max-width: 100%;
     font-size: clamp(3.7rem, 16vw, 7.5rem);
   }
 
   .home-hero__lead {
+    max-width: 27rem;
     margin-left: 0;
   }
 
@@ -679,10 +816,6 @@ img {
     width: 80vw;
   }
 
-  .home-hero h1 {
-    line-height: 0.8;
-  }
-
   .gallery-section,
   .gallery-page {
     padding-right: 0.5rem;
@@ -703,8 +836,20 @@ img {
     font-size: clamp(3.5rem, 16vw, 5rem);
   }
 
+  /* Fotografie přes celou šířku, listování pod ní nebo přejetím prstem. */
   .lightbox {
-    grid-template-columns: 2.75rem 1fr 2.75rem;
+    grid-template:
+      'figure figure figure' minmax(0, 1fr)
+      'previous counter next' 4rem / 1fr auto 1fr;
+  }
+
+  .lightbox__figure {
+    padding: 4.5rem 0 0.5rem;
+  }
+
+  .lightbox__counter {
+    position: static;
+    grid-area: counter;
   }
 
   .lightbox__close span:first-child {

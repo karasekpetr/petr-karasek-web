@@ -148,6 +148,9 @@ async function start(hash = '') {
       return {
         full: new Blob(['f'], { type: 'image/webp' }),
         thumb: new Blob(['t'], { type: 'image/webp' }),
+        original: (file as File).name.startsWith('mala')
+          ? { width: 625, height: 350 }
+          : { width: 6000, height: 4000 },
       };
     },
   });
@@ -567,6 +570,15 @@ describe('nahrávání', () => {
     expect(calls.find((call) => call.url.endsWith('/photos'))!.body).toMatchObject({
       photos: [{ name: 'nova.jpg' }],
     });
+  });
+
+  test('upozorní na fotky s nízkým rozlišením', async () => {
+    const app = await start('galerie=hory');
+    await choose(app, ['velka.jpg', 'mala.jpg']);
+    expect(status()).toContain('Přidáno: 2 fotografie');
+    expect(status()).toContain('Nízké rozlišení');
+    expect(status()).toContain('mala.jpg (625 × 350)');
+    expect(status()).not.toContain('velka.jpg');
   });
 
   test('nahrávání doběhne i po odchodu z galerie', async () => {

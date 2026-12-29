@@ -45,6 +45,8 @@ const labelled = (name: Parameters<typeof icon>[0], text: string) => [
 
 const PHOTOS_PER_COMMIT = 40;
 const SAVE_DELAY_MS = 800;
+/** Menší fotografie na velkém monitoru nevyplní obrazovku. */
+const SMALL_PHOTO_PX = 1200;
 
 /** Obrazovka jedné galerie. Zůstává v paměti i po odchodu, nahrávání tak doběhne. */
 export class GalleryEditor {
@@ -648,6 +650,7 @@ export class GalleryEditor {
     if (items.length === 0) return;
     const { host } = this;
     const failures: string[] = [];
+    const small: string[] = [];
     let added = 0;
     // Každá fotografie má dva kroky (zmenšení, odeslání), každý zápis do galerie jeden.
     const steps = items.length * 2 + Math.ceil(items.length / PHOTOS_PER_COMMIT);
@@ -670,6 +673,10 @@ export class GalleryEditor {
             host.api.upload(prepared.thumb),
           ]);
           uploaded.push({ name: item.file.name, full, thumb });
+          const { width, height } = prepared.original;
+          if (Math.max(width, height) < SMALL_PHOTO_PX) {
+            small.push(`${item.file.name} (${width} × ${height})`);
+          }
           previews.push(preview);
         } catch (error) {
           if (error instanceof ApiError && error.status === 401) throw error;
@@ -694,10 +701,16 @@ export class GalleryEditor {
       });
       added += uploaded.length;
     }
-    const summary = `Přidáno: ${formatPhotoCount(added)}.`;
-    if (failures.length === 0) host.message(summary);
-    else
-      host.message(`${summary} Nepodařilo se nahrát: ${failures.join(', ')}.`, 'alert');
+    const notes = [
+      failures.length > 0 ? `Nepodařilo se nahrát: ${failures.join(', ')}.` : '',
+      small.length > 0
+        ? `Nízké rozlišení, na velkém displeji budou malé: ${small.join(', ')}.`
+        : '',
+    ].filter(Boolean);
+    host.message(
+      [`Přidáno: ${formatPhotoCount(added)}.`, ...notes].join(' '),
+      notes.length > 0 ? 'alert' : 'status',
+    );
   }
 
   /** Fotografie se objevily na webu; mění jen je, aby nepřerušila psaní. */

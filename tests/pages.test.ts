@@ -118,6 +118,47 @@ describe('veřejné stránky', () => {
     expect(links[0].textContent).toContain('3 fotografie');
   });
 
+  test('kartu fotografie na výšku mírně ořízne, aby se vešel název', async () => {
+    const { renderGalleryNavigation } = await import('../src/home');
+    homeMarkup();
+    renderGalleryNavigation(document, galleries);
+    const ratios = [
+      ...document.querySelectorAll<HTMLElement>('[data-gallery-card]'),
+    ].map((card) => Number(card.dataset.width) / Number(card.dataset.height));
+    expect(ratios).toEqual([1.5, 1]);
+  });
+
+  test('do záhlaví dá úvodní fotku první galerie, až když je načtená', async () => {
+    const { renderHeroPhoto } = await import('../src/home');
+    document.body.innerHTML =
+      '<section class="home-hero"><img data-hero-photo hidden></section>';
+    const image = document.querySelector('img')!;
+    renderHeroPhoto(document, []);
+    expect(image.hasAttribute('src')).toBe(false);
+
+    renderHeroPhoto(document, galleries);
+    expect(image.getAttribute('src')).toBe(galleries[0].cover.url);
+    expect(image.hidden).toBe(true);
+    image.dispatchEvent(new Event('load'));
+    expect(image.hidden).toBe(false);
+    expect(document.querySelector('.home-hero--photo')).not.toBeNull();
+  });
+
+  test('na konci galerie nabídne další, po poslední první', async () => {
+    const { loadNextGallery } = await import('../src/gallery-page');
+    const next = async (folderKey: string, items = galleries) => {
+      document.body.innerHTML = '<nav data-next-gallery hidden></nav>';
+      await loadNextGallery(document, folderKey, async () =>
+        Response.json({ galleries: items }),
+      );
+      return document.querySelector('a')?.getAttribute('href');
+    };
+    expect(await next('toulky-krajinou')).toBe('/gallery?slug=ticha-setkani');
+    expect(document.querySelector('nav')!.hidden).toBe(false);
+    expect(await next('ticha-setkani')).toBe('/gallery?slug=toulky-krajinou');
+    expect(await next('toulky-krajinou', galleries.slice(0, 1))).toBeUndefined();
+  });
+
   test('ukáže načítání a po odpovědi vykreslí katalog z veřejného API', async () => {
     const { loadHomePage } = await import('../src/home');
     homeMarkup();

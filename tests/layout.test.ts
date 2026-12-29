@@ -39,6 +39,25 @@ describe('calculateJustifiedRows', () => {
     ).toEqual([[[500, 250]], [[500, 1_000]]]);
   });
 
+  test('nenechá fotografie na výšku přerůst obrazovku', async () => {
+    const { calculateJustifiedRows } = await import('../src/layout');
+    const options = { gap: 12, targetRowHeight: 360, stackBelow: 640 };
+    const portrait = (id: string) => ({ id, width: 1_000, height: 1_500 });
+    const landscape = (id: string) => ({ id, width: 1_500, height: 1_000 });
+
+    const [single] = calculateJustifiedRows([portrait('a')], 1_392, options);
+    expect(single).toMatchObject({ height: 720, items: [{ width: 480 }] });
+
+    const rows = calculateJustifiedRows(
+      [...['a', 'b', 'c'].map(landscape), ...['d', 'e'].map(portrait)],
+      1_392,
+      options,
+    );
+    expect(rows[0].items.reduce((sum, item) => sum + item.width, 24)).toBe(1_392);
+    expect(rows[1].height).toBe(504);
+    expect(rows[1].items.map((item) => item.width)).toEqual([336, 336]);
+  });
+
   test('rebalances a single orphan tile into the preceding desktop row', async () => {
     const { calculateJustifiedRows } = await import('../src/layout');
     const rows = calculateJustifiedRows(
