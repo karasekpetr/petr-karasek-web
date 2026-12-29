@@ -54,7 +54,8 @@ Builds). Push do větve ho sestaví a nasadí:
 | `foto-devel`     | `devel`                     | `npm run build` | `npx wrangler deploy --env devel` |
 | `uloziste-fotek` | `main` (repozitář `photos`) | prázdný         | `npx wrangler deploy`             |
 
-Path je všude `/` a volba Enable Preview Builds vypnutá.
+Path je všude `/` a volba Enable Preview Builds vypnutá. Jestli se push nasadil, ukáže
+na GitHubu u commitu kontrola „Workers Builds: foto-devel“, u ostrého webu „foto“.
 
 ### Větve a verze
 
