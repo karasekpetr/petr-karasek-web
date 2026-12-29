@@ -25,6 +25,8 @@ export interface AdminCatalog {
   login: string;
   /** true na testovacím webu, kde změny neovlivní ostrý */
   testing: boolean;
+  /** Fotografie vybraná do záhlaví webu, null = úvodní fotka první galerie */
+  heroPhotoId: string | null;
   galleries: AdminGallery[];
 }
 
@@ -80,6 +82,7 @@ export function parseAdminCatalog(value: unknown): AdminCatalog {
   return {
     login: value.login,
     testing: value.testing === true,
+    heroPhotoId: typeof value.heroPhotoId === 'string' ? value.heroPhotoId : null,
     galleries: value.galleries,
   };
 }

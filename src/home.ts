@@ -1,8 +1,9 @@
 import { formatPhotoCount } from './format';
 import {
+  parsePublicCatalog,
+  type PublicCatalog,
   type PublicGallery,
   type PublicPhoto,
-  parsePublicGalleries,
 } from './gallery-types';
 import { mountJustifiedGrid } from './justified-grid';
 import './styles.css';
@@ -34,15 +35,15 @@ function cardRatio({ width, height }: PublicPhoto): number {
   return Math.min(2, Math.max(1, width / height));
 }
 
-/** Úvodní fotka první galerie v záhlaví; dokud se nenačte, zůstává původní vzhled. */
-export function renderHeroPhoto(root: Document, items: PublicGallery[]): void {
+/** Fotka v záhlaví; dokud se nenačte, zůstává původní vzhled. */
+export function renderHeroPhoto(root: Document, photo: PublicPhoto | null): void {
   const image = root.querySelector<HTMLImageElement>('[data-hero-photo]');
-  if (!image || items.length === 0) return;
+  if (!image || !photo) return;
   image.onload = () => {
     image.hidden = false;
     image.closest('.home-hero')?.classList.add('home-hero--photo');
   };
-  image.src = items[0].cover.url;
+  image.src = photo.url;
 }
 
 export function renderGalleryNavigation(root: Document, items: PublicGallery[]): void {
@@ -97,14 +98,14 @@ export function renderGalleryNavigation(root: Document, items: PublicGallery[]):
 export async function loadHomePage(
   root: Document,
   request: RequestFunction = fetch,
-): Promise<PublicGallery[] | null> {
+): Promise<PublicCatalog | null> {
   renderNavigationMessage(root, 'Načítám galerie…', 'status');
   try {
     const response = await request('/api/public/galleries');
     if (!response.ok) throw new Error(`API odpovědělo stavem ${response.status}.`);
-    const galleries = parsePublicGalleries(await response.json());
-    renderGalleryNavigation(root, galleries);
-    return galleries;
+    const catalog = parsePublicCatalog(await response.json());
+    renderGalleryNavigation(root, catalog.galleries);
+    return catalog;
   } catch {
     renderNavigationMessage(
       root,
@@ -116,9 +117,9 @@ export async function loadHomePage(
 }
 
 async function startHomePage(): Promise<void> {
-  const galleries = await loadHomePage(document);
-  if (!galleries) return;
-  renderHeroPhoto(document, galleries);
+  const catalog = await loadHomePage(document);
+  if (!catalog) return;
+  renderHeroPhoto(document, catalog.hero);
   const grid = document.querySelector<HTMLElement>('[data-gallery-navigation]');
   if (grid) {
     mountJustifiedGrid(grid, '[data-gallery-card]', {

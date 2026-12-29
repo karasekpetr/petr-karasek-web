@@ -9,6 +9,9 @@ import { formatPhotoCount } from './format';
 export interface EditorHost {
   readonly api: AdminApi;
   readonly prepare: (file: Blob) => Promise<PreparedImage>;
+  /** Fotografie vybraná do záhlaví webu, může být z jiné galerie. */
+  readonly heroPhotoId: string | null;
+  setHero(photoId: string | null): void;
   confirm(message: string, action: string, cancel?: string): Promise<boolean>;
   message(text: string, role?: 'status' | 'alert'): void;
   progress(text: string, ratio?: number): void;
@@ -28,6 +31,7 @@ interface Tile {
   root: HTMLElement;
   image: HTMLButtonElement;
   star: HTMLButtonElement;
+  hero: HTMLButtonElement;
   caption: HTMLInputElement;
 }
 
@@ -259,7 +263,7 @@ export class GalleryEditor {
         ariaLabel: 'Zrušit výběr',
         dataset: { clearSelection: '' },
       }),
-      element('strong', {}, `Vybráno: ${count}`),
+      element('strong', {}, element('span', {}, 'Vybráno: '), String(count)),
       button('Vybrat vše', () => this.selectAll(), {
         className: 'admin-textbutton',
         dataset: { selectAll: '' },
@@ -273,6 +277,16 @@ export class GalleryEditor {
                 disabled: this.draft.coverPhotoId === only,
                 dataset: { setCover: '' },
               },
+            ),
+            button(
+              labelled(
+                'hero',
+                this.host.heroPhotoId === only
+                  ? 'Zrušit ze záhlaví webu'
+                  : 'Použít v záhlaví webu',
+              ),
+              () => this.toggleHero(only),
+              { dataset: { setHero: '' } },
             ),
             button(labelled('edit', 'Popis'), () => this.openDetail(only)),
           ]
@@ -295,6 +309,10 @@ export class GalleryEditor {
       tile.root.classList.toggle('is-cover', isCover);
       tile.star.setAttribute('aria-pressed', String(isCover));
       tile.star.title = isCover ? 'Úvodní fotka galerie' : 'Nastavit jako úvodní';
+      const isHero = photo.id === this.host.heroPhotoId;
+      tile.root.classList.toggle('is-hero', isHero);
+      tile.hero.setAttribute('aria-pressed', String(isHero));
+      tile.hero.title = isHero ? 'Zrušit ze záhlaví webu' : 'Použít v záhlaví webu';
       return tile.root;
     });
     this.grid.classList.toggle(
@@ -343,6 +361,11 @@ export class GalleryEditor {
       ariaLabel: `Úvodní fotka: ${photo.name}`,
       dataset: { cover: '' },
     });
+    const hero = button([icon('hero'), 'Záhlaví'], () => this.toggleHero(photo.id), {
+      className: 'admin-tile__hero',
+      ariaLabel: `Fotka v záhlaví webu: ${photo.name}`,
+      dataset: { hero: '' },
+    });
     const caption = element('input', {
       className: 'admin-tile__caption',
       type: 'text',
@@ -378,11 +401,11 @@ export class GalleryEditor {
           title: 'Zvětšit a popsat',
           dataset: { detail: '' },
         }),
-        star,
+        element('div', { className: 'admin-tile__marks' }, star, hero),
       ),
       caption,
     );
-    const tile = { root, image, star, caption };
+    const tile = { root, image, star, hero, caption };
     this.tiles.set(photo.id, tile);
     return tile;
   }
@@ -478,6 +501,15 @@ export class GalleryEditor {
     this.refreshSelection();
   }
 
+  private toggleHero(id: string): void {
+    this.host.setHero(this.host.heroPhotoId === id ? null : id);
+  }
+
+  refreshHero(): void {
+    this.refreshGrid();
+    this.refreshSelection();
+  }
+
   private takeOrderFromGrid(): void {
     const order = [...this.grid.querySelectorAll<HTMLElement>('[data-photo]')].map(
       (tile) => tile.dataset.photo,
@@ -514,11 +546,13 @@ export class GalleryEditor {
       start: id,
       source: (photo) => this.source(photo),
       isCover: (photo) => photo.id === this.draft.coverPhotoId,
+      isHero: (photo) => photo.id === this.host.heroPhotoId,
       onEdit: (photo) => {
         this.tiles.get(photo.id)!.caption.value = photo.caption;
         this.changed();
       },
       onCover: (photo) => this.setCover(photo.id),
+      onHero: (photo) => this.toggleHero(photo.id),
       onClose: (photo) => this.tiles.get(photo.id)?.image.focus(),
     });
   }

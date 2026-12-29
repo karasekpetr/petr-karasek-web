@@ -49,6 +49,12 @@ export interface PublicGallery {
   photos: PublicPhoto[];
 }
 
+export interface PublicCatalog {
+  galleries: PublicGallery[];
+  /** Fotografie v záhlaví úvodní stránky. */
+  hero: PublicPhoto | null;
+}
+
 export interface AdminPhoto {
   id: string;
   name: string;
@@ -158,21 +164,47 @@ export class GalleryRepository {
     };
   }
 
-  async getPublicGalleries(): Promise<PublicGallery[]> {
-    const [galleries, photos] = await Promise.all([
+  async getPublicCatalog(): Promise<PublicCatalog> {
+    const [rows, photos, heroPhotoId] = await Promise.all([
       this.galleryRows("WHERE status = 'published'"),
       this.photoRows(
         `WHERE ready = 1 AND folder_key IN
           (SELECT folder_key FROM galleries WHERE status = 'published')`,
       ),
+      this.getHeroPhotoId(),
     ]);
-    return galleries.flatMap((gallery) => {
+    const galleries = rows.flatMap((gallery) => {
       const result = this.publicGallery(
         gallery,
         photos.filter((photo) => photo.folder_key === gallery.folder_key),
       );
       return result ? [result] : [];
     });
+    // Vybraná fotografie může být ve skryté galerii nebo se teprve nasazovat.
+    const chosen = galleries
+      .flatMap((gallery) => gallery.photos)
+      .find((photo) => photo.id === heroPhotoId);
+    return { galleries, hero: chosen ?? galleries[0]?.cover ?? null };
+  }
+
+  async getHeroPhotoId(): Promise<string | null> {
+    const settings = await this.database
+      .prepare('SELECT hero_photo_id FROM site_settings')
+      .first<{ hero_photo_id: string | null }>();
+    return settings?.hero_photo_id ?? null;
+  }
+
+  async updateHeroPhoto(photoId: string | null): Promise<void> {
+    if (
+      photoId !== null &&
+      (await this.photoRows('WHERE id = ?', photoId)).length === 0
+    ) {
+      throw new ApiError(404, 'Fotografie nebyla nalezena. Obnovte stránku.');
+    }
+    await this.database
+      .prepare('UPDATE site_settings SET hero_photo_id = ?')
+      .bind(photoId)
+      .run();
   }
 
   getPublicGallery(folderKey: string): Promise<PublicGallery | null> {

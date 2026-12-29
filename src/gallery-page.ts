@@ -1,7 +1,7 @@
 import { formatPhotoCount } from './format';
 import {
   type PublicGallery,
-  parsePublicGalleries,
+  parsePublicCatalog,
   parsePublicGallery,
 } from './gallery-types';
 import { mountJustifiedGrid } from './justified-grid';
@@ -159,7 +159,7 @@ export async function loadNextGallery(
   try {
     const response = await request('/api/public/galleries');
     if (!response.ok) return;
-    const galleries = parsePublicGalleries(await response.json());
+    const { galleries } = parsePublicCatalog(await response.json());
     const index = galleries.findIndex((gallery) => gallery.folderKey === folderKey);
     if (index < 0 || galleries.length < 2) return;
     const next = galleries[(index + 1) % galleries.length];
