@@ -2,6 +2,7 @@ import { AdminApi, ApiError, type RequestFunction } from './admin-api';
 import { confirmDialog } from './admin-dialogs';
 import { button, type Child, element, icon, spinner } from './admin-dom';
 import { type EditorHost, GalleryEditor } from './admin-editor';
+import { chosenHero } from './admin-hero';
 import { prepareInBackground } from './admin-image-client';
 import type { PreparedImage } from './admin-images';
 import { renderOverview } from './admin-overview';
@@ -34,6 +35,7 @@ class AdminController implements AdminApp, EditorHost {
   readonly api: AdminApi;
   readonly confirm: EditorHost['confirm'];
   readonly prepare: (file: Blob) => Promise<PreparedImage>;
+  heroPhotoId: string | null = null;
   private readonly status: HTMLElement;
   private readonly content: HTMLElement;
   private readonly account: HTMLElement | null;
@@ -69,6 +71,7 @@ class AdminController implements AdminApp, EditorHost {
     try {
       const catalog = await this.api.catalog();
       this.galleries = catalog.galleries;
+      this.heroPhotoId = catalog.heroPhotoId;
       this.message('');
       this.renderAccount(catalog.login, catalog.testing);
       this.openFromAddress();
@@ -190,15 +193,53 @@ class AdminController implements AdminApp, EditorHost {
     this.galleries = this.galleries.map((candidate) =>
       candidate.folderKey === gallery.folderKey ? gallery : candidate,
     );
+    this.forgetDeletedHero();
     this.refreshOverview();
     this.watchPending();
   }
 
   removed(folderKey: string): void {
     this.galleries = this.galleries.filter((item) => item.folderKey !== folderKey);
+    this.forgetDeletedHero();
     this.editors.delete(folderKey);
     if (this.shown === folderKey) this.open(null);
     else this.refreshOverview();
+  }
+
+  // --- fotka v záhlaví webu ---
+
+  setHero(photoId: string | null): void {
+    const previous = this.heroPhotoId;
+    this.showHero(photoId);
+    void this.run(async () => {
+      try {
+        await this.enqueue(() => this.api.saveHero(photoId));
+      } catch (error) {
+        if (this.heroPhotoId === photoId) this.showHero(previous);
+        throw error;
+      }
+      const chosen = chosenHero(this.galleries, photoId);
+      if (!chosen) this.message('V záhlaví webu je zase úvodní fotka první galerie.');
+      else if (chosen.onWeb) this.message('Fotka je v záhlaví webu.');
+      else {
+        this.message(
+          chosen.gallery.status === 'published'
+            ? 'Fotka se v záhlaví webu objeví, jakmile se nasadí.'
+            : 'Fotka se v záhlaví webu objeví, až galerii publikujete.',
+        );
+      }
+    });
+  }
+
+  private showHero(photoId: string | null): void {
+    this.heroPhotoId = photoId;
+    for (const editor of this.editors.values()) editor.refreshHero();
+    this.refreshOverview();
+  }
+
+  /** Smazáním fotky zruší výběr databáze sama. */
+  private forgetDeletedHero(): void {
+    if (!chosenHero(this.galleries, this.heroPhotoId)) this.heroPhotoId = null;
   }
 
   // --- navigace ---
@@ -232,6 +273,8 @@ class AdminController implements AdminApp, EditorHost {
     this.content.replaceChildren(
       renderOverview({
         galleries: this.galleries,
+        heroPhotoId: this.heroPhotoId,
+        onResetHero: () => this.setHero(null),
         onOpen: (folderKey) => this.open(folderKey),
         onCreate: (title) => this.createGallery(title),
         onOrder: (folderKeys) => this.saveOrder(folderKeys),

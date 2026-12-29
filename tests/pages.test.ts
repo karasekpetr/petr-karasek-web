@@ -128,16 +128,16 @@ describe('veřejné stránky', () => {
     expect(ratios).toEqual([1.5, 1]);
   });
 
-  test('do záhlaví dá úvodní fotku první galerie, až když je načtená', async () => {
+  test('do záhlaví dá vybranou fotku, až když je načtená', async () => {
     const { renderHeroPhoto } = await import('../src/home');
     document.body.innerHTML =
       '<section class="home-hero"><img data-hero-photo hidden></section>';
     const image = document.querySelector('img')!;
-    renderHeroPhoto(document, []);
+    renderHeroPhoto(document, null);
     expect(image.hasAttribute('src')).toBe(false);
 
-    renderHeroPhoto(document, galleries);
-    expect(image.getAttribute('src')).toBe(galleries[0].cover.url);
+    renderHeroPhoto(document, galleries[1].photos[1]);
+    expect(image.getAttribute('src')).toBe(galleries[1].photos[1].url);
     expect(image.hidden).toBe(true);
     image.dispatchEvent(new Event('load'));
     expect(image.hidden).toBe(false);

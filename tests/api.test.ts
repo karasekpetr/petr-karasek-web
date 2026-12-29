@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type { AppEnvironment, PagesFunctionContext } from '../functions/_lib/pages';
 import { onRequestGet as catalog } from '../functions/api/admin/catalog';
+import { onRequestPut as saveHero } from '../functions/api/admin/hero';
 import { onRequestPost as createGallery } from '../functions/api/admin/galleries/index';
 import { onRequestPut as saveOrder } from '../functions/api/admin/galleries/order';
 import {
@@ -236,6 +237,7 @@ describe('ochrana administrace', () => {
     ['založení', createGallery, 'POST'],
     ['pořadí', saveOrder, 'PUT'],
     ['uložení', saveGallery, 'PUT'],
+    ['fotka v záhlaví', saveHero, 'PUT'],
     ['smazání galerie', deleteGallery, 'DELETE'],
     ['přidání fotek', addPhotos, 'POST'],
     ['smazání fotek', deletePhotos, 'DELETE'],
@@ -478,6 +480,75 @@ describe('správa galerií', () => {
       'toulky-krajinou',
     ]);
     expect((await order(['ticha-setkani'])).status).toBe(409);
+  });
+
+  test('do záhlaví webu dá vybranou fotku, dokud ji web smí ukázat', async () => {
+    type Photo = { id: string; url: string };
+    type Catalog = {
+      galleries: Array<{ cover: Photo; photos: Photo[] }>;
+      hero: Photo | null;
+    };
+    const site = async () =>
+      (await call(publicGalleries, 'GET', '/x')).body as unknown as Catalog;
+    const choose = (photoId: unknown) =>
+      call(saveHero, 'PUT', '/x', { body: { photoId } });
+    const { galleries, hero } = await site();
+    const automatic = galleries[0].cover;
+    const chosen = galleries[1].photos[1];
+    expect(hero).toEqual(automatic);
+
+    expect((await choose(chosen.id)).body).toEqual({ heroPhotoId: chosen.id });
+    expect((await site()).hero).toEqual(chosen);
+    expect((await call(catalog, 'GET', '/x')).body.heroPhotoId).toBe(chosen.id);
+    const page = await (await call(homePage, 'GET', '/')).response.text();
+    expect(page).toContain(`<meta property="og:image" content="${chosen.url}" />`);
+    expect(page).toContain(`<link rel="preload" as="image" href="${chosen.url}" />`);
+
+    // Fotka ze skryté galerie ani nenasazená fotka na web nesmí, výběr ale zůstává.
+    database.sqlite.exec(
+      "UPDATE galleries SET status = 'draft' WHERE folder_key = 'ticha-setkani'",
+    );
+    expect((await site()).hero).toEqual(automatic);
+    database.sqlite.exec("UPDATE galleries SET status = 'published'");
+    database.sqlite.prepare('UPDATE photos SET ready = 0 WHERE id = ?').run(chosen.id);
+    expect((await site()).hero).toEqual(automatic);
+    database.sqlite.exec('UPDATE photos SET ready = 1');
+    expect((await site()).hero).toEqual(chosen);
+
+    expect((await choose('neexistuje')).status).toBe(404);
+    expect((await choose(1)).status).toBe(400);
+    expect((await choose(undefined)).status).toBe(400);
+    expect((await site()).hero).toEqual(chosen);
+    expect((await choose(null)).status).toBe(200);
+    expect((await site()).hero).toEqual(automatic);
+
+    await choose(chosen.id);
+    database.sqlite.exec("UPDATE galleries SET status = 'draft'");
+    expect(await site()).toEqual({ galleries: [], hero: null });
+  });
+
+  test('smazáním fotky nebo celé galerie se výběr do záhlaví zruší', async () => {
+    const heroPhotoId = async () =>
+      (await call(catalog, 'GET', '/x')).body.heroPhotoId as string | null;
+    const galleries = (await call(catalog, 'GET', '/x')).body.galleries as Array<{
+      folderKey: string;
+      photos: Array<{ id: string }>;
+    }>;
+    const { photos } = galleries.find((item) => item.folderKey === 'ticha-setkani')!;
+
+    await call(saveHero, 'PUT', '/x', { body: { photoId: photos[0].id } });
+    const removed = await call(deletePhotos, 'DELETE', '/x', {
+      key: 'ticha-setkani',
+      body: { ids: [photos[0].id] },
+    });
+    expect(removed.status).toBe(200);
+    expect(await heroPhotoId()).toBeNull();
+
+    await call(saveHero, 'PUT', '/x', { body: { photoId: photos[1].id } });
+    expect(await heroPhotoId()).toBe(photos[1].id);
+    const deleted = await call(deleteGallery, 'DELETE', '/x', { key: 'ticha-setkani' });
+    expect(deleted.status).toBe(200);
+    expect(await heroPhotoId()).toBeNull();
   });
 
   test('uložení neprojde, když se fotky mezitím změnily v jiném okně', async () => {

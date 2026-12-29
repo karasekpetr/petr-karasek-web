@@ -1,0 +1,2 @@
+# Stejné konce řádků i na Windows, jinak neprojde kontrola formátování.
+* text=auto eol=lf

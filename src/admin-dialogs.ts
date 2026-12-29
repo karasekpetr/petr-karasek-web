@@ -63,8 +63,10 @@ export interface PhotoDetailOptions {
   start: string;
   source: (photo: AdminPhoto) => string | undefined;
   isCover: (photo: AdminPhoto) => boolean;
+  isHero: (photo: AdminPhoto) => boolean;
   onEdit: (photo: AdminPhoto) => void;
   onCover: (photo: AdminPhoto) => void;
+  onHero: (photo: AdminPhoto) => void;
   onClose: (photo: AdminPhoto) => void;
 }
 
@@ -96,6 +98,14 @@ export function openPhotoDetail(options: PhotoDetailOptions): void {
     options.onCover(photos[index]);
     show(index);
   });
+  const hero = button(
+    '',
+    () => {
+      options.onHero(photos[index]);
+      show(index);
+    },
+    { dataset: { hero: '' } },
+  );
   const previous = button(icon('back'), () => show(index - 1), {
     className: 'admin-button admin-button--icon',
     ariaLabel: 'Předchozí fotografie',
@@ -125,6 +135,12 @@ export function openPhotoDetail(options: PhotoDetailOptions): void {
       isCover ? 'Úvodní fotka galerie' : 'Nastavit jako úvodní',
     );
     cover.classList.toggle('is-active', isCover);
+    const isHero = options.isHero(photo);
+    hero.replaceChildren(
+      icon('hero'),
+      isHero ? 'Zrušit ze záhlaví webu' : 'Použít v záhlaví webu',
+    );
+    hero.classList.toggle('is-active', isHero);
     previous.disabled = index === 0;
     next.disabled = index === photos.length - 1;
   };
@@ -160,6 +176,7 @@ export function openPhotoDetail(options: PhotoDetailOptions): void {
             'Pro nevidomé a vyhledávače. Když ho nevyplníte, použije se popisek.',
           ),
           cover,
+          hero,
         ),
       ),
     ],

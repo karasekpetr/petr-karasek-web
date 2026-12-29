@@ -88,6 +88,10 @@ export class AdminApi {
     await this.send('PUT', 'admin/galleries/order', { folderKeys });
   }
 
+  async saveHero(photoId: string | null): Promise<void> {
+    await this.send('PUT', 'admin/hero', { photoId });
+  }
+
   async deleteGallery(folderKey: string): Promise<void> {
     await this.send('DELETE', this.galleryPath(folderKey));
   }

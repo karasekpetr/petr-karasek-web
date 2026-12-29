@@ -16,6 +16,12 @@ export interface PublicGallery {
   photos: PublicPhoto[];
 }
 
+export interface PublicCatalog {
+  galleries: PublicGallery[];
+  /** Fotografie v záhlaví úvodní stránky. */
+  hero: PublicPhoto | null;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -49,7 +55,7 @@ export function isPublicGallery(value: unknown): value is PublicGallery {
   );
 }
 
-export function parsePublicGalleries(value: unknown): PublicGallery[] {
+export function parsePublicCatalog(value: unknown): PublicCatalog {
   if (
     !isRecord(value) ||
     !Array.isArray(value.galleries) ||
@@ -57,7 +63,10 @@ export function parsePublicGalleries(value: unknown): PublicGallery[] {
   ) {
     throw new Error('Veřejný katalog galerií má neplatný formát.');
   }
-  return value.galleries;
+  return {
+    galleries: value.galleries,
+    hero: isPublicPhoto(value.hero) ? value.hero : null,
+  };
 }
 
 export function parsePublicGallery(value: unknown): PublicGallery {

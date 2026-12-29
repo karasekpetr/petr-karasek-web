@@ -52,6 +52,23 @@ describe('migrace D1', () => {
     ).toEqual([{ alt_text: 'Nový', caption: '' }]);
   });
 
+  test('fotka v záhlaví následuje změnu ID a po smazání se výběr zruší', () => {
+    const result = database();
+    const hero = () =>
+      result.prepare('SELECT hero_photo_id FROM site_settings').get()?.hero_photo_id;
+    const [first] = result.prepare('SELECT id FROM photos').all();
+    expect(hero()).toBeNull();
+
+    result.prepare('UPDATE site_settings SET hero_photo_id = ?').run(first.id);
+    result.prepare("UPDATE photos SET id = 'nove' WHERE id = ?").run(first.id);
+    expect(hero()).toBe('nove');
+    result.exec("DELETE FROM photos WHERE id = 'nove'");
+    expect(hero()).toBeNull();
+    expect(() => result.exec('INSERT INTO site_settings (id) VALUES (2)')).toThrow(
+      /CHECK/,
+    );
+  });
+
   test('hlídají stav galerie, rozměry a vazbu fotografie na galerii', () => {
     const result = database();
     const insert = (gallery: string, width: number) =>
